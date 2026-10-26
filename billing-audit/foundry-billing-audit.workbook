@@ -1,0 +1,1953 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Foundry billing audit\r\nCompares Microsoft Foundry's per-request logs with what Cost Management billed, per deployment, token type and UTC day. Pick the **audit workspace** (with the copied billed data), the **Foundry logs workspaces** (every workspace your Foundry resources send their logs to) and the **audit window**. Today and yesterday are always left out because billing arrives up to a day late."
+      },
+      "name": "text - title"
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "parameters": [
+          {
+            "id": "00000fba-0000-4000-8000-000000000001",
+            "version": "KqlParameterItem/1.0",
+            "name": "Subscriptions",
+            "label": "Subscriptions",
+            "type": 6,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "includeAll": true,
+              "showDefault": false
+            },
+            "description": "Subscriptions to list workspaces and Foundry resources from."
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000002",
+            "version": "KqlParameterItem/1.0",
+            "name": "AuditWorkspace",
+            "label": "Audit workspace",
+            "type": 5,
+            "isRequired": true,
+            "query": "resources\n| where type =~ 'microsoft.operationalinsights/workspaces'\n| project value = id, label = name, selected = name =~ 'law-foundry-billing-audit'\n| order by label asc",
+            "crossComponentResources": [
+              "{Subscriptions}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [],
+              "showDefault": false
+            },
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources",
+            "description": "Workspace with FoundryBilledUsage_CL and FoundryGatewayRequests_CL."
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000003",
+            "version": "KqlParameterItem/1.0",
+            "name": "LogsWorkspace",
+            "label": "Foundry logs workspaces",
+            "type": 5,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "",
+            "delimiter": "').AzureDiagnostics | union workspace('",
+            "query": "resources\n| where type =~ 'microsoft.operationalinsights/workspaces'\n| project value = id, label = name, selected = false\n| order by label asc",
+            "crossComponentResources": [
+              "{Subscriptions}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [],
+              "showDefault": false
+            },
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources",
+            "description": "Every workspace that receives the Foundry diagnostic setting (AzureOpenAIRequestUsage and RequestResponse), for example one per region. A request logged in more than one is counted once. Can include the audit workspace."
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000004",
+            "version": "KqlParameterItem/1.0",
+            "name": "FoundryResources",
+            "label": "Foundry resources",
+            "type": 5,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "resources\n| where type =~ 'microsoft.cognitiveservices/accounts' and kind in~ ('AIServices', 'OpenAI')\n| project value = id, label = name, selected = true\n| order by label asc",
+            "crossComponentResources": [
+              "{Subscriptions}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "showDefault": false
+            },
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000005",
+            "version": "KqlParameterItem/1.0",
+            "name": "AuditWindow",
+            "label": "Audit window",
+            "type": 4,
+            "isRequired": true,
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 1209600000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            },
+            "value": {
+              "durationMs": 604800000
+            },
+            "description": "Whole UTC days only. Today and yesterday are always left out because billing arrives up to a day late."
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000006",
+            "version": "KqlParameterItem/1.0",
+            "name": "Tolerance",
+            "label": "Tolerance (%)",
+            "type": 2,
+            "isRequired": true,
+            "jsonData": "[{\"value\":\"0.5\",\"label\":\"0.5\"},{\"value\":\"1\",\"label\":\"1\",\"selected\":true},{\"value\":\"2\",\"label\":\"2\"},{\"value\":\"5\",\"label\":\"5\"}]",
+            "typeSettings": {
+              "showDefault": false
+            }
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000007",
+            "version": "KqlParameterItem/1.0",
+            "name": "MinDollars",
+            "label": "Ignore differences under",
+            "type": 2,
+            "isRequired": true,
+            "jsonData": "[{\"value\":\"0.01\",\"label\":\"0.01\",\"selected\":true},{\"value\":\"0.1\",\"label\":\"0.10\"},{\"value\":\"1\",\"label\":\"1.00\"}]",
+            "typeSettings": {
+              "showDefault": false
+            },
+            "description": "In the billing currency. Rows whose cost difference is smaller count as within tolerance."
+          },
+          {
+            "id": "00000fba-0000-4000-8000-000000000008",
+            "version": "KqlParameterItem/1.0",
+            "name": "CacheRounding",
+            "label": "Round cached tokens",
+            "type": 2,
+            "isRequired": true,
+            "jsonData": "[{\"value\":\"yes\",\"label\":\"Yes: 128-token steps on GPT-5.5 and earlier, as billed\",\"selected\":true},{\"value\":\"no\",\"label\":\"No: raw usage log\"}]",
+            "typeSettings": {
+              "showDefault": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": 11,
+      "name": "tabs",
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "tabs",
+        "links": [
+          {
+            "id": "00000fba-0000-4000-8000-000000000009",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Audit summary",
+            "subTarget": "summary",
+            "style": "link"
+          },
+          {
+            "id": "00000fba-0000-4000-8000-00000000000a",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Daily",
+            "subTarget": "daily",
+            "style": "link"
+          },
+          {
+            "id": "00000fba-0000-4000-8000-00000000000b",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Requests",
+            "subTarget": "requests",
+            "style": "link"
+          },
+          {
+            "id": "00000fba-0000-4000-8000-00000000000c",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Not comparable",
+            "subTarget": "notcomparable",
+            "style": "link"
+          },
+          {
+            "id": "00000fba-0000-4000-8000-00000000000d",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Data checks",
+            "subTarget": "checks",
+            "style": "link"
+          },
+          {
+            "id": "00000fba-0000-4000-8000-00000000000e",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "How to read this",
+            "subTarget": "help",
+            "style": "link"
+          }
+        ]
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Each row compares one deployment and token type over the audit window: tokens in Foundry's per-request logs against tokens in Cost Management, then both priced at the billed rate (billed cost / billed tokens, so it already includes your discounts). **Select a row** to see it day by day."
+            },
+            "name": "text - summary intro"
+          },
+          {
+            "type": 3,
+            "name": "query - tiles",
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\nlet currency = toscalar(billed | where isnotempty(Currency) | summarize take_any(Currency));\r\nsummaryRows\r\n| summarize BilledCost = sum(BilledCost), PricedLogs = sum(LoggedCost), Rows = count(),\r\n    Within = countif(Status == 'Within tolerance'), Investigate = countif(Status == 'Investigate'),\r\n    Other = countif(Status !in ('Within tolerance', 'Investigate'))\r\n| extend Diff = PricedLogs - BilledCost, DiffPct = iff(BilledCost > 0, 100.0 * (PricedLogs - BilledCost) / BilledCost, real(null))\r\n| project Tiles = pack_array(\r\n    bag_pack('Metric', 'Billed (Cost Management)', 'Value', strcat(round(BilledCost, 2), ' ', currency), 'Note', strcat('UTC days ', format_datetime(windowStart, 'yyyy-MM-dd'), ' to ', format_datetime(windowEnd - 1d, 'yyyy-MM-dd'))),\r\n    bag_pack('Metric', 'Foundry logs, priced', 'Value', strcat(round(PricedLogs, 2), ' ', currency), 'Note', 'logged tokens x effective rate'),\r\n    bag_pack('Metric', 'Difference', 'Value', strcat(iff(Diff >= 0, '+', '-'), round(abs(Diff), 2), ' ', currency), 'Note', strcat(iff(DiffPct >= 0, '+', ''), round(DiffPct, 3), '% of billed')),\r\n    bag_pack('Metric', 'Within tolerance', 'Value', strcat(Within, ' of ', Rows), 'Note', 'deployment and token-type rows'),\r\n    bag_pack('Metric', 'Investigate', 'Value', tostring(Investigate), 'Note', strcat(Other, ' more rows have an explained status')))\r\n| mv-expand Tile = Tiles\r\n| project Metric = tostring(Tile.Metric), Value = tostring(Tile.Value), Note = tostring(Tile.Note)",
+              "size": 4,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "tiles",
+              "tileSettings": {
+                "titleContent": {
+                  "columnMatch": "Metric",
+                  "formatter": 1
+                },
+                "leftContent": {
+                  "columnMatch": "Value",
+                  "formatter": 1
+                },
+                "secondaryContent": {
+                  "columnMatch": "Note",
+                  "formatter": 1
+                },
+                "showBorder": true,
+                "size": "auto"
+              }
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\nsummaryRows\r\n| project Resource, Deployment, TokenType, Status, DiffPct = round(DiffPct, 2), LoggedTokens = tolong(LoggedTokens), BilledTokens = round(BilledTokens, 0),\r\n    DiffCost = round(DiffCost, 4), LoggedCost = round(LoggedCost, 4), BilledCost = round(BilledCost, 4), RatePer1M = round(Rate * 1000000, 4),\r\n    Model, Requests, Source, Meters = strcat_array(Meters, ', '),\r\n    RowKey = strcat(FoundryResourceId, '|', Deployment, '|', TokenType)\r\n| order by Resource asc, BilledCost desc, Deployment asc, TokenType asc",
+              "size": 0,
+              "title": "Logged against billed, per deployment and token type",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Status",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Within tolerance",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Input split differs",
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Investigate",
+                          "representation": "error",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Not billed (expected)",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Billed elsewhere",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "columnMatch": "LoggedTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DiffPct",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 2
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "RatePer1M",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "LoggedCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DiffCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Requests",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "RowKey",
+                    "formatter": 5
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "TokenType",
+                    "label": "Token type"
+                  },
+                  {
+                    "columnId": "LoggedTokens",
+                    "label": "Logged tokens"
+                  },
+                  {
+                    "columnId": "BilledTokens",
+                    "label": "Billed tokens"
+                  },
+                  {
+                    "columnId": "DiffPct",
+                    "label": "Diff %"
+                  },
+                  {
+                    "columnId": "RatePer1M",
+                    "label": "Rate per 1M"
+                  },
+                  {
+                    "columnId": "LoggedCost",
+                    "label": "Logs, priced"
+                  },
+                  {
+                    "columnId": "BilledCost",
+                    "label": "Billed cost"
+                  },
+                  {
+                    "columnId": "DiffCost",
+                    "label": "Diff cost"
+                  },
+                  {
+                    "columnId": "Source",
+                    "label": "Log source"
+                  }
+                ]
+              },
+              "noDataMessage": "No logged or billed tokens in this window. Check the Data checks tab.",
+              "noDataMessageStyle": 3,
+              "exportFieldName": "RowKey",
+              "exportParameterName": "SummaryRow",
+              "exportDefaultValue": ""
+            },
+            "name": "query - summary"
+          },
+          {
+            "type": 1,
+            "content": {
+              "json": "_Select a row above to see that deployment and token type by day._"
+            },
+            "name": "text - select a row",
+            "conditionalVisibility": {
+              "parameterName": "SummaryRow",
+              "comparison": "isEqualTo",
+              "value": ""
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\nlet key = split('{SummaryRow}', '|');\r\nlet selected = dailyCompared\r\n    | where FoundryResourceId == tostring(key[0]) and Deployment == tostring(key[1]);\r\nlet dayInput = selected\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by Day\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nselected\r\n| where TokenType == tostring(key[2])\r\n| join kind=leftouter dayInput on Day\r\n| extend DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null)), DiffCost = LoggedCost - BilledCost\r\n| extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n| extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n| project Day = format_datetime(Day, 'yyyy-MM-dd'), Status, DiffPct = round(DiffPct, 2), LoggedTokens = tolong(LoggedTokens), BilledTokens = round(BilledTokens, 0),\r\n    DiffCost = round(DiffCost, 4), LoggedCost = round(LoggedCost, 4), BilledCost = round(BilledCost, 4), Requests,\r\n    InputTotalDiffPct = round(InputTotalDiffPct, 2), Meters = strcat_array(Meters, ', ')\r\n| order by Day asc",
+              "size": 0,
+              "title": "The selected row, by UTC day",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Status",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Within tolerance",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Input split differs",
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Investigate",
+                          "representation": "error",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Not billed (expected)",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Billed elsewhere",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "columnMatch": "LoggedTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DiffPct",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 2
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "LoggedCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DiffCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Requests",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "InputTotalDiffPct",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 2
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "LoggedTokens",
+                    "label": "Logged tokens"
+                  },
+                  {
+                    "columnId": "BilledTokens",
+                    "label": "Billed tokens"
+                  },
+                  {
+                    "columnId": "DiffPct",
+                    "label": "Diff %"
+                  },
+                  {
+                    "columnId": "LoggedCost",
+                    "label": "Logs, priced"
+                  },
+                  {
+                    "columnId": "BilledCost",
+                    "label": "Billed cost"
+                  },
+                  {
+                    "columnId": "DiffCost",
+                    "label": "Diff cost"
+                  },
+                  {
+                    "columnId": "InputTotalDiffPct",
+                    "label": "All input, diff %"
+                  }
+                ]
+              }
+            },
+            "name": "query - selected daily",
+            "conditionalVisibility": {
+              "parameterName": "SummaryRow",
+              "comparison": "isNotEqualTo"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "summary"
+      },
+      "name": "group - summary"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Billed cost and priced logs per UTC day, for every deployment in the summary. **Select a row** in the table to list the requests behind it."
+            },
+            "name": "text - daily intro"
+          },
+          {
+            "type": 3,
+            "name": "query - daily chart",
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\ndailyCompared\r\n| summarize Billed = round(sum(BilledCost), 2), ['Foundry logs, priced'] = round(sum(LoggedCost), 2) by Day\r\n| order by Day asc",
+              "size": 0,
+              "title": "Billed against Foundry logs, priced, per UTC day",
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "timechart",
+              "chartSettings": {
+                "showLegend": true,
+                "ySettings": {
+                  "min": 0
+                }
+              }
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\ndailyCompared\r\n| summarize Requests = max(Requests), LoggedCost = sum(LoggedCost), BilledCost = sum(BilledCost), Model = take_any(Model)\r\n    by Day, FoundryResourceId, Resource, Deployment\r\n| extend DiffCost = LoggedCost - BilledCost, DiffPct = iff(BilledCost > 0, 100.0 * (LoggedCost - BilledCost) / BilledCost, real(null))\r\n| extend Status = case(\r\n    BilledCost == 0 and LoggedCost == 0, 'No cost',\r\n    BilledCost == 0, 'Logged, not billed',\r\n    LoggedCost == 0, 'Billed, not logged',\r\n    abs(DiffPct) <= tolerancePct or abs(DiffCost) < minDollars, 'Within tolerance',\r\n    'Investigate')\r\n| project Day = format_datetime(Day, 'yyyy-MM-dd'), Resource, Deployment, Status, DiffPct = round(DiffPct, 2), DiffCost = round(DiffCost, 4),\r\n    LoggedCost = round(LoggedCost, 4), BilledCost = round(BilledCost, 4), Requests, Model,\r\n    DayKey = strcat(FoundryResourceId, '|', Deployment, '|', format_datetime(Day, 'yyyy-MM-dd'))\r\n| order by Day desc, BilledCost desc",
+              "size": 0,
+              "title": "Per day and deployment (all token types)",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Status",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Within tolerance",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Input split differs",
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Investigate",
+                          "representation": "error",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Not billed (expected)",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Billed elsewhere",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "columnMatch": "Requests",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "LoggedCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DiffCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DiffPct",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 2
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "DayKey",
+                    "formatter": 5
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "LoggedCost",
+                    "label": "Logs, priced"
+                  },
+                  {
+                    "columnId": "BilledCost",
+                    "label": "Billed cost"
+                  },
+                  {
+                    "columnId": "DiffCost",
+                    "label": "Diff cost"
+                  },
+                  {
+                    "columnId": "DiffPct",
+                    "label": "Diff %"
+                  }
+                ]
+              },
+              "exportFieldName": "DayKey",
+              "exportParameterName": "DayRow",
+              "exportDefaultValue": ""
+            },
+            "name": "query - daily grid"
+          },
+          {
+            "type": 1,
+            "content": {
+              "json": "_Select a row above to list its requests._"
+            },
+            "name": "text - select a day",
+            "conditionalVisibility": {
+              "parameterName": "DayRow",
+              "comparison": "isEqualTo",
+              "value": ""
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\nlet key = split('{DayRow}', '|');\r\nlet selResource = tostring(key[0]);\r\nlet selDeployment = tostring(key[1]);\r\nlet selDay = todatetime(tostring(key[2]));\r\nlet typeRates = rates\r\n    | summarize InputRate = anyif(Rate, TokenType == 'Input'), CachedRate = anyif(Rate, TokenType == 'Cached input'),\r\n        CacheWriteRate = anyif(Rate, TokenType == 'Cache write'), OutputRate = anyif(Rate, TokenType == 'Output')\r\n        by FoundryResourceId, Deployment;\r\nlet gateway = union isfuzzy=true\r\n    (FoundryGatewayRequests_CL | where TimeGenerated between ((selDay - 1h) .. (selDay + 25h))),\r\n    (datatable(apim_request_id: string, end_user: string, app: string, input_tokens: long, cached_tokens: long, cache_write_tokens: long, output_tokens: long)[])\r\n    | summarize arg_max(TimeGenerated, *) by RequestId = tolower(apim_request_id)\r\n    | project RequestId, GatewayApp = app, GatewayUser = end_user, GwInput = input_tokens, GwCached = cached_tokens,\r\n        GwCacheWrite = cache_write_tokens, GwOutput = output_tokens;\r\nrequests\r\n| where FoundryResourceId == selResource and Deployment == selDeployment and startofday(TimeGenerated) == selDay\r\n| join kind=leftouter typeRates on FoundryResourceId, Deployment\r\n| extend Uncached = Input - Cached - CacheWrite\r\n| extend Cost = iff(isnull(InputRate) and isnull(OutputRate), real(null),\r\n    Uncached * coalesce(InputRate, 0.0) + Cached * coalesce(CachedRate, 0.0) + CacheWrite * coalesce(CacheWriteRate, 0.0) + Output * coalesce(OutputRate, 0.0))\r\n| join kind=leftouter gateway on RequestId\r\n| extend Gateway = case(isempty(RequestId1), 'Not in gateway records',\r\n    GwInput == Input and GwOutput == Output and coalesce(GwCacheWrite, 0) == CacheWrite, 'Tokens match',\r\n    'Tokens differ')\r\n| project Time = TimeGenerated, RequestId, Model, Input, Cached, CacheWrite, Output, Cost = round(Cost, 6), Gateway, GatewayApp, GatewayUser, Source\r\n| order by Cost desc\r\n| take 500",
+              "size": 0,
+              "title": "Requests behind the selected day and deployment (500 most expensive)",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Gateway",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Tokens match",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Tokens differ",
+                          "representation": "error",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "columnMatch": "Input",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Cached",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "CacheWrite",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Output",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Cost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 6
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "RequestId",
+                    "label": "apim-request-id"
+                  },
+                  {
+                    "columnId": "CacheWrite",
+                    "label": "Cache write"
+                  },
+                  {
+                    "columnId": "Cost",
+                    "label": "Cost at billed rate"
+                  },
+                  {
+                    "columnId": "GatewayApp",
+                    "label": "App"
+                  },
+                  {
+                    "columnId": "GatewayUser",
+                    "label": "End user"
+                  },
+                  {
+                    "columnId": "Source",
+                    "label": "Log source"
+                  }
+                ]
+              }
+            },
+            "name": "query - day requests",
+            "conditionalVisibility": {
+              "parameterName": "DayRow",
+              "comparison": "isNotEqualTo"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "daily"
+      },
+      "name": "group - daily"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Your gateway's record of each request against Foundry's logs, joined on **apim-request-id**. *Not in gateway* means a call reached Foundry without going through the gateway (or the gateway didn't record it). Est. cost uses each deployment's billed rate over the last 31 days, and is blank until the deployment has been billed. On GPT-5.5 and earlier, responses and the bill count cache hits in 128-token steps; the usage log has the exact count, so the match uses the rounded figure when **Round cached tokens** is on."
+            },
+            "name": "text - requests intro"
+          },
+          {
+            "type": 9,
+            "name": "parameters - requests",
+            "content": {
+              "version": "KqlParameterItem/1.0",
+              "style": "pills",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "parameters": [
+                {
+                  "id": "00000fba-0000-4000-8000-00000000000f",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "RequestWindow",
+                  "label": "Requests in",
+                  "type": 4,
+                  "isRequired": true,
+                  "typeSettings": {
+                    "selectableValues": [
+                      {
+                        "durationMs": 3600000
+                      },
+                      {
+                        "durationMs": 14400000
+                      },
+                      {
+                        "durationMs": 43200000
+                      },
+                      {
+                        "durationMs": 86400000
+                      },
+                      {
+                        "durationMs": 172800000
+                      },
+                      {
+                        "durationMs": 604800000
+                      }
+                    ],
+                    "allowCustom": true
+                  },
+                  "value": {
+                    "durationMs": 86400000
+                  }
+                },
+                {
+                  "id": "00000fba-0000-4000-8000-000000000010",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "RequestResult",
+                  "label": "Result",
+                  "type": 2,
+                  "isRequired": true,
+                  "jsonData": "[{\"value\":\"All\",\"selected\":true},{\"value\":\"Tokens match\"},{\"value\":\"Tokens differ\"},{\"value\":\"Not in Foundry logs\"},{\"value\":\"Waiting for logs\"},{\"value\":\"Not in gateway\"}]",
+                  "typeSettings": {
+                    "showDefault": false
+                  }
+                },
+                {
+                  "id": "00000fba-0000-4000-8000-000000000011",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "RequestId",
+                  "label": "Look up apim-request-id",
+                  "type": 1,
+                  "isRequired": false,
+                  "value": "",
+                  "description": "Paste one apim-request-id to see every record for it."
+                }
+              ]
+            }
+          },
+          {
+            "type": 3,
+            "name": "query - request counts",
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: requests in the window from Foundry's logs and your gateway's records ----\r\nlet windowStart = {RequestWindow:start};\r\nlet windowEnd = {RequestWindow:end};\r\nlet resultFilter = '{RequestResult}';\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated between (windowStart .. windowEnd)\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\nlet rr = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s), RequestId = tolower(CorrelationId);\r\nlet callers = rr\r\n    | extend Caller = tostring(p.callerObjectId)\r\n    | where isnotempty(Caller) and Caller != internalCopyCaller\r\n    | summarize Caller = take_any(Caller), HttpStatus = take_anyif(ResultSignature, isnotempty(ResultSignature)) by RequestId;\r\n// One row per request: the usage log where there is one (it splits cached and cache-write input), else the request log.\r\nlet foundry = union\r\n    (logs\r\n        | where Category == 'AzureOpenAIRequestUsage'\r\n        | extend u = parse_json(properties_s)\r\n        | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId = tolower(_ResourceId), Priority = 2,\r\n            Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)),\r\n            Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n            CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0)),\r\n    (rr\r\n        | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n        | where tostring(p.callerObjectId) != internalCopyCaller\r\n        | project TimeGenerated, RequestId, FoundryResourceId = tolower(_ResourceId), Priority = 1,\r\n            Deployment = tolower(tostring(p.modelDeploymentName)), Model = tolower(tostring(p.modelName)),\r\n            Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens))\r\n    // Each logs workspace stamps its own TimeGenerated on the usage log: keep the earliest copy.\r\n    | summarize arg_min(TimeGenerated, *) by RequestId, Priority\r\n    | summarize arg_max(Priority, *) by RequestId\r\n    | join kind=leftouter callers on RequestId\r\n    | project-away RequestId1\r\n    // API responses and the bill count cache hits in 128-token steps on GPT-5.5 and earlier; the usage log has the exact count.\r\n    | extend CachedBilled = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\nlet gateway = union isfuzzy=true\r\n    (FoundryGatewayRequests_CL | where TimeGenerated between ((windowStart - 15m) .. (windowEnd + 15m))),\r\n    (datatable(TimeGenerated: datetime, apim_request_id: string, end_user: string, app: string, foundry_resource_id: string, deployment: string,\r\n        status: int, input_tokens: long, cached_tokens: long, cache_write_tokens: long, output_tokens: long)[])\r\n    | where isempty(foundry_resource_id) or foundry_resource_id in~ ({FoundryResources})\r\n    | summarize arg_max(TimeGenerated, *) by RequestId = tolower(apim_request_id)\r\n    | project GwTime = TimeGenerated, RequestId, App = app, EndUser = end_user, GwDeployment = tolower(deployment), GwStatus = status,\r\n        GwInput = input_tokens, GwCached = cached_tokens, GwCacheWrite = cache_write_tokens, GwOutput = output_tokens;\r\n// Effective rates from the last 31 days of billed rows (latest copy of each day).\r\nlet billed31 = FoundryBilledUsage_CL | where UsageDate > ago(32d) and Meter != '(copy coverage)';\r\nlet latest31 = billed31 | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate | project SubscriptionId, UsageDate, RunId;\r\nlet typeRates = billed31\r\n    | join kind=inner latest31 on SubscriptionId, UsageDate, RunId\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | where isnotempty(Deployment) and isnotnull(Multiplier)\r\n    | extend TokenType = case(\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Other')\r\n    | summarize Cost = sum(Cost), Tokens = sum(Quantity * Multiplier) by FoundryResourceId, Deployment, TokenType\r\n    | summarize InputRate = anyif(Cost / Tokens, TokenType == 'Input'), CachedRate = anyif(Cost / Tokens, TokenType == 'Cached input'),\r\n        CacheWriteRate = anyif(Cost / Tokens, TokenType == 'Cache write'), OutputRate = anyif(Cost / Tokens, TokenType == 'Output')\r\n        by FoundryResourceId, Deployment;\r\nlet requestRows = foundry\r\n    | join kind=fullouter gateway on RequestId\r\n    | extend RequestId = coalesce(RequestId, RequestId1), Time = coalesce(TimeGenerated, GwTime)\r\n    | extend Result = case(\r\n        isempty(RequestId1), 'Not in gateway',\r\n        isempty(FoundryResourceId) and GwTime > ago(15m), 'Waiting for logs',\r\n        isempty(FoundryResourceId), 'Not in Foundry logs',\r\n        GwInput == Input and GwOutput == Output and coalesce(GwCached, 0) == CachedBilled and coalesce(GwCacheWrite, 0) == CacheWrite, 'Tokens match',\r\n        'Tokens differ')\r\n    | extend Deployment = coalesce(Deployment, GwDeployment)\r\n    | join kind=leftouter typeRates on FoundryResourceId, Deployment\r\n    | extend EstCost = iff(isnull(InputRate) and isnull(OutputRate), real(null),\r\n        (Input - CachedBilled - CacheWrite) * coalesce(InputRate, 0.0) + CachedBilled * coalesce(CachedRate, 0.0)\r\n        + CacheWrite * coalesce(CacheWriteRate, 0.0) + Output * coalesce(OutputRate, 0.0));\nrequestRows\r\n| summarize Requests = count() by Result\r\n| extend Order = case(Result == 'Tokens match', 1, Result == 'Tokens differ', 2, Result == 'Not in Foundry logs', 3, Result == 'Waiting for logs', 4, 5)\r\n| order by Order asc\r\n| project Result, Requests",
+              "size": 4,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "tiles",
+              "tileSettings": {
+                "titleContent": {
+                  "columnMatch": "Result",
+                  "formatter": 18,
+                  "formatOptions": {
+                    "thresholdsOptions": "icons",
+                    "thresholdsGrid": [
+                      {
+                        "operator": "==",
+                        "thresholdValue": "Tokens match",
+                        "representation": "success",
+                        "text": "{0}{1}"
+                      },
+                      {
+                        "operator": "==",
+                        "thresholdValue": "Tokens differ",
+                        "representation": "error",
+                        "text": "{0}{1}"
+                      },
+                      {
+                        "operator": "==",
+                        "thresholdValue": "Not in Foundry logs",
+                        "representation": "warning",
+                        "text": "{0}{1}"
+                      },
+                      {
+                        "operator": "==",
+                        "thresholdValue": "Waiting for logs",
+                        "representation": "pending",
+                        "text": "{0}{1}"
+                      },
+                      {
+                        "operator": "Default",
+                        "thresholdValue": null,
+                        "representation": "info",
+                        "text": "{0}{1}"
+                      }
+                    ]
+                  }
+                },
+                "leftContent": {
+                  "columnMatch": "Requests",
+                  "formatter": 12,
+                  "formatOptions": {
+                    "palette": "none"
+                  },
+                  "numberFormat": {
+                    "unit": 0,
+                    "options": {
+                      "style": "decimal",
+                      "useGrouping": true,
+                      "maximumFractionDigits": 0
+                    }
+                  }
+                },
+                "showBorder": true,
+                "size": "auto"
+              }
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: requests in the window from Foundry's logs and your gateway's records ----\r\nlet windowStart = {RequestWindow:start};\r\nlet windowEnd = {RequestWindow:end};\r\nlet resultFilter = '{RequestResult}';\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated between (windowStart .. windowEnd)\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\nlet rr = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s), RequestId = tolower(CorrelationId);\r\nlet callers = rr\r\n    | extend Caller = tostring(p.callerObjectId)\r\n    | where isnotempty(Caller) and Caller != internalCopyCaller\r\n    | summarize Caller = take_any(Caller), HttpStatus = take_anyif(ResultSignature, isnotempty(ResultSignature)) by RequestId;\r\n// One row per request: the usage log where there is one (it splits cached and cache-write input), else the request log.\r\nlet foundry = union\r\n    (logs\r\n        | where Category == 'AzureOpenAIRequestUsage'\r\n        | extend u = parse_json(properties_s)\r\n        | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId = tolower(_ResourceId), Priority = 2,\r\n            Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)),\r\n            Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n            CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0)),\r\n    (rr\r\n        | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n        | where tostring(p.callerObjectId) != internalCopyCaller\r\n        | project TimeGenerated, RequestId, FoundryResourceId = tolower(_ResourceId), Priority = 1,\r\n            Deployment = tolower(tostring(p.modelDeploymentName)), Model = tolower(tostring(p.modelName)),\r\n            Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens))\r\n    // Each logs workspace stamps its own TimeGenerated on the usage log: keep the earliest copy.\r\n    | summarize arg_min(TimeGenerated, *) by RequestId, Priority\r\n    | summarize arg_max(Priority, *) by RequestId\r\n    | join kind=leftouter callers on RequestId\r\n    | project-away RequestId1\r\n    // API responses and the bill count cache hits in 128-token steps on GPT-5.5 and earlier; the usage log has the exact count.\r\n    | extend CachedBilled = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\nlet gateway = union isfuzzy=true\r\n    (FoundryGatewayRequests_CL | where TimeGenerated between ((windowStart - 15m) .. (windowEnd + 15m))),\r\n    (datatable(TimeGenerated: datetime, apim_request_id: string, end_user: string, app: string, foundry_resource_id: string, deployment: string,\r\n        status: int, input_tokens: long, cached_tokens: long, cache_write_tokens: long, output_tokens: long)[])\r\n    | where isempty(foundry_resource_id) or foundry_resource_id in~ ({FoundryResources})\r\n    | summarize arg_max(TimeGenerated, *) by RequestId = tolower(apim_request_id)\r\n    | project GwTime = TimeGenerated, RequestId, App = app, EndUser = end_user, GwDeployment = tolower(deployment), GwStatus = status,\r\n        GwInput = input_tokens, GwCached = cached_tokens, GwCacheWrite = cache_write_tokens, GwOutput = output_tokens;\r\n// Effective rates from the last 31 days of billed rows (latest copy of each day).\r\nlet billed31 = FoundryBilledUsage_CL | where UsageDate > ago(32d) and Meter != '(copy coverage)';\r\nlet latest31 = billed31 | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate | project SubscriptionId, UsageDate, RunId;\r\nlet typeRates = billed31\r\n    | join kind=inner latest31 on SubscriptionId, UsageDate, RunId\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | where isnotempty(Deployment) and isnotnull(Multiplier)\r\n    | extend TokenType = case(\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Other')\r\n    | summarize Cost = sum(Cost), Tokens = sum(Quantity * Multiplier) by FoundryResourceId, Deployment, TokenType\r\n    | summarize InputRate = anyif(Cost / Tokens, TokenType == 'Input'), CachedRate = anyif(Cost / Tokens, TokenType == 'Cached input'),\r\n        CacheWriteRate = anyif(Cost / Tokens, TokenType == 'Cache write'), OutputRate = anyif(Cost / Tokens, TokenType == 'Output')\r\n        by FoundryResourceId, Deployment;\r\nlet requestRows = foundry\r\n    | join kind=fullouter gateway on RequestId\r\n    | extend RequestId = coalesce(RequestId, RequestId1), Time = coalesce(TimeGenerated, GwTime)\r\n    | extend Result = case(\r\n        isempty(RequestId1), 'Not in gateway',\r\n        isempty(FoundryResourceId) and GwTime > ago(15m), 'Waiting for logs',\r\n        isempty(FoundryResourceId), 'Not in Foundry logs',\r\n        GwInput == Input and GwOutput == Output and coalesce(GwCached, 0) == CachedBilled and coalesce(GwCacheWrite, 0) == CacheWrite, 'Tokens match',\r\n        'Tokens differ')\r\n    | extend Deployment = coalesce(Deployment, GwDeployment)\r\n    | join kind=leftouter typeRates on FoundryResourceId, Deployment\r\n    | extend EstCost = iff(isnull(InputRate) and isnull(OutputRate), real(null),\r\n        (Input - CachedBilled - CacheWrite) * coalesce(InputRate, 0.0) + CachedBilled * coalesce(CachedRate, 0.0)\r\n        + CacheWrite * coalesce(CacheWriteRate, 0.0) + Output * coalesce(OutputRate, 0.0));\nrequestRows\r\n| where resultFilter == 'All' or Result == resultFilter\r\n| project Time, Result, RequestId, Deployment, App, EndUser,\r\n    GwInput, Input, GwCached, CachedBilled, Cached, GwCacheWrite, CacheWrite, GwOutput, Output, EstCost = round(EstCost, 6),\r\n    Resource = tostring(split(coalesce(FoundryResourceId, ''), '/')[-1]), Model, Caller, Status = coalesce(tostring(GwStatus), HttpStatus)\r\n| order by Time desc\r\n| take 2000",
+              "size": 0,
+              "title": "One row per request (newest 2,000)",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Result",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Tokens match",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Tokens differ",
+                          "representation": "error",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Not in Foundry logs",
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "==",
+                          "thresholdValue": "Waiting for logs",
+                          "representation": "pending",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "columnMatch": "GwInput",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Input",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "GwCached",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "CachedBilled",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Cached",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "GwCacheWrite",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "CacheWrite",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "GwOutput",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Output",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "EstCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 6
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "RequestId",
+                    "label": "apim-request-id"
+                  },
+                  {
+                    "columnId": "EndUser",
+                    "label": "End user"
+                  },
+                  {
+                    "columnId": "Caller",
+                    "label": "Caller object ID"
+                  },
+                  {
+                    "columnId": "GwInput",
+                    "label": "Gateway input"
+                  },
+                  {
+                    "columnId": "Input",
+                    "label": "Logged input"
+                  },
+                  {
+                    "columnId": "GwCached",
+                    "label": "Gateway cached"
+                  },
+                  {
+                    "columnId": "CachedBilled",
+                    "label": "Logged cached, billed steps"
+                  },
+                  {
+                    "columnId": "Cached",
+                    "label": "Logged cached, exact"
+                  },
+                  {
+                    "columnId": "GwCacheWrite",
+                    "label": "Gateway cache write"
+                  },
+                  {
+                    "columnId": "CacheWrite",
+                    "label": "Logged cache write"
+                  },
+                  {
+                    "columnId": "GwOutput",
+                    "label": "Gateway output"
+                  },
+                  {
+                    "columnId": "Output",
+                    "label": "Logged output"
+                  },
+                  {
+                    "columnId": "EstCost",
+                    "label": "Est. cost"
+                  }
+                ]
+              },
+              "noDataMessage": "No requests in this window.",
+              "noDataMessageStyle": 3
+            },
+            "name": "query - requests"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// Every record for one apim-request-id: your gateway's record and each Foundry log row.\r\nlet rid = tolower(trim(@'\\s', '{RequestId}'));\r\nlet fromLogs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated > ago(31d)\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and CorrelationId =~ rid\r\n    | extend p = parse_json(properties_s)\r\n    | project TimeGenerated, Source = strcat('Foundry log: ', Category), Operation = OperationName, Status = ResultSignature,\r\n        DurationMs = todouble(DurationMs), Resource = tolower(Resource), Deployment = tostring(p.modelDeploymentName), Model = tostring(p.modelName),\r\n        InputTokens = coalesce(tolong(p.promptTokens), tolong(p.promptTokens[0])), CachedTokens = tolong(p.cachedTokens[0]),\r\n        CacheWriteTokens = tolong(p.cacheWriteTokens[0]), OutputTokens = coalesce(tolong(p.completionTokens), tolong(p.generatedTokens[0])),\r\n        Identity = tostring(p.callerObjectId), App = '', EndUser = '';\r\nlet fromGateway = union isfuzzy=true\r\n    (FoundryGatewayRequests_CL | where TimeGenerated > ago(31d) and apim_request_id =~ rid),\r\n    (datatable(TimeGenerated: datetime, apim_request_id: string, end_user: string, app: string, foundry_resource_id: string, deployment: string,\r\n        api: string, status: int, latency_ms: long, served_model: string, input_tokens: long, cached_tokens: long, cache_write_tokens: long,\r\n        output_tokens: long, gateway: string)[])\r\n    | project TimeGenerated, Source = 'Your gateway', Operation = api, Status = tostring(status), DurationMs = todouble(latency_ms),\r\n        Resource = tostring(split(foundry_resource_id, '/')[-1]), Deployment = deployment, Model = served_model,\r\n        InputTokens = input_tokens, CachedTokens = cached_tokens, CacheWriteTokens = cache_write_tokens, OutputTokens = output_tokens,\r\n        Identity = gateway, App = app, EndUser = end_user;\r\nunion fromGateway, (fromLogs | distinct *)\r\n| order by TimeGenerated asc",
+              "size": 0,
+              "title": "Every record for the apim-request-id above",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "InputTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "CachedTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "CacheWriteTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "OutputTokens",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "Identity",
+                    "label": "Caller or gateway"
+                  },
+                  {
+                    "columnId": "EndUser",
+                    "label": "End user"
+                  }
+                ]
+              },
+              "noDataMessage": "No records with this ID in the last 31 days.",
+              "noDataMessageStyle": 3
+            },
+            "name": "query - lookup",
+            "conditionalVisibility": {
+              "parameterName": "RequestId",
+              "comparison": "isNotEqualTo"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "requests"
+      },
+      "name": "group - requests"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Billed items that Foundry's token logs can't explain, and logged tokens with no billed counterpart on the same deployment. Audit these separately; they are not errors in the comparison."
+            },
+            "name": "text - not comparable intro"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// ---- shared: audit window, per-request logs, billed rows mapped to token types ----\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet tolerancePct = todouble('{Tolerance}');\r\nlet minDollars = todouble('{MinDollars}');\r\nlet applyCacheRounding = '{CacheRounding}' == 'yes';\r\nlet internalCopyCaller = '8bf6f34b-8e7b-4d12-9713-b91d96e10fd3';\r\nlet logs = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources});\r\n// OpenAI models and model-router: the usage log, one row per request, split the way the meters are.\r\nlet usageRequests = logs\r\n    | where Category == 'AzureOpenAIRequestUsage'\r\n    | summarize arg_max(TimeGenerated, properties_s) by CorrelationId, FoundryResourceId = tolower(_ResourceId)\r\n    | extend u = parse_json(properties_s)\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId,\r\n        Deployment = tolower(tostring(u.modelDeploymentName)), Model = tolower(tostring(u.modelName)), Source = 'Usage log',\r\n        Input = tolong(u.promptTokens[0]), Cached = coalesce(tolong(u.cachedTokens[0]), 0),\r\n        CacheWrite = coalesce(tolong(u.cacheWriteTokens[0]), 0), Output = coalesce(tolong(u.generatedTokens[0]), 0);\r\n// Other models: the request log, for deployments with no usage-log rows. Microsoft's internal copies are dropped.\r\nlet usageDeployments = usageRequests | distinct FoundryResourceId, Deployment;\r\nlet otherRequests = logs\r\n    | where Category == 'RequestResponse'\r\n    | extend p = parse_json(properties_s)\r\n    | where isnotempty(tostring(p.modelDeploymentName)) and isnotnull(p.promptTokens)\r\n    | where tostring(p.callerObjectId) != internalCopyCaller\r\n    | extend FoundryResourceId = tolower(_ResourceId), Deployment = tolower(tostring(p.modelDeploymentName))\r\n    | join kind=leftanti usageDeployments on FoundryResourceId, Deployment\r\n    | summarize arg_max(TimeGenerated, p) by CorrelationId, FoundryResourceId, Deployment\r\n    | project TimeGenerated, RequestId = tolower(CorrelationId), FoundryResourceId, Deployment,\r\n        Model = tolower(tostring(p.modelName)), Source = 'Request log',\r\n        Input = tolong(p.promptTokens), Cached = long(0), CacheWrite = long(0), Output = tolong(p.completionTokens);\r\n// GPT-5.5 and earlier bill cache hits in 128-token steps; the usage log has the exact count.\r\nlet requests = union usageRequests, otherRequests\r\n    | extend Cached = iff(applyCacheRounding and Model matches regex @'^(gpt-4|gpt-5(\\.[0-5])?(-|$)|o\\d)', Cached / 128 * 128, Cached);\r\n// Billed rows: the latest copy of each subscription and day, each meter mapped to a token type.\r\nlet billedRaw = FoundryBilledUsage_CL\r\n    | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw\r\n    | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate\r\n    | project SubscriptionId, UsageDate, RunId;\r\nlet billed = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)' and FoundryResourceId in~ ({FoundryResources})\r\n    | extend Multiplier = case(UnitOfMeasure == '1K', 1000.0, UnitOfMeasure == '1M', 1000000.0, real(null)), m = tolower(Meter)\r\n    | extend TokenType = case(\r\n        isnull(Multiplier) or m !contains 'token', 'Not tokens',\r\n        m contains 'model router', 'Router fee',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(wr|write)\\b', 'Cache write',\r\n        m matches regex @'\\b(cd|cchd|cached?)\\s*(inp|input)\\b', 'Cached input',\r\n        m matches regex @'\\b(inp|input)\\b', 'Input',\r\n        m matches regex @'\\b(outp|opt|out|output)\\b', 'Output',\r\n        m contains 'embedding' or m contains 'decision', 'Input',\r\n        'Unmapped')\r\n    | project Day = UsageDate, FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType, Quantity,\r\n        BilledTokens = Quantity * Multiplier, Cost, Currency;\r\nlet comparableBilled = billed | where isnotempty(Deployment) and TokenType !in ('Not tokens', 'Unmapped');\r\n// Logged tokens per day and token type. \"Input\" means uncached input.\r\nlet routerDeployments = comparableBilled | where TokenType == 'Router fee' | distinct FoundryResourceId, Deployment;\r\nlet loggedByType = union\r\n    (requests\r\n        | extend Day = startofday(TimeGenerated), Uncached = Input - Cached - CacheWrite\r\n        | mv-expand TokenType = pack_array('Input', 'Cached input', 'Cache write', 'Output') to typeof(string),\r\n                    Tokens = pack_array(Uncached, Cached, CacheWrite, Output) to typeof(long)\r\n        | summarize LoggedTokens = sum(Tokens), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day, TokenType),\r\n    (requests\r\n        | join kind=inner routerDeployments on FoundryResourceId, Deployment\r\n        | summarize LoggedTokens = sum(Input), Requests = dcount(RequestId) by FoundryResourceId, Deployment, Day = startofday(TimeGenerated), TokenType = 'Router fee');\r\nlet billedByType = comparableBilled\r\n    | summarize BilledTokens = sum(BilledTokens), BilledCost = sum(Cost), Meters = make_set(Meter) by FoundryResourceId, Deployment, Day, TokenType;\r\n// Effective rate per deployment and token type over the window: billed cost / billed tokens.\r\nlet rates = billedByType\r\n    | summarize RateCost = sum(BilledCost), RateTokens = sum(BilledTokens) by FoundryResourceId, Deployment, TokenType\r\n    | extend Rate = iff(RateTokens > 0, RateCost / RateTokens, real(null))\r\n    | project FoundryResourceId, Deployment, TokenType, Rate;\r\nlet deploymentInfo = requests\r\n    | summarize Model = take_any(Model), Source = take_any(Source) by FoundryResourceId, Deployment;\r\nlet classify = (logged: real, billedTokens: real, diffPct: real, diffCost: real, model: string, tokenType: string) {\r\n    case(\r\n        billedTokens == 0 and model startswith 'claude', 'Billed elsewhere',\r\n        billedTokens == 0 and model == 'microsoft-decision-1' and tokenType == 'Output', 'Not billed (expected)',\r\n        billedTokens == 0, 'Logged, not billed',\r\n        logged == 0, 'Billed, not logged',\r\n        abs(diffPct) <= tolerancePct or abs(diffCost) < minDollars, 'Within tolerance',\r\n        'Investigate')\r\n};\r\nlet dailyCompared = loggedByType\r\n    | join kind=fullouter billedByType on FoundryResourceId, Deployment, Day, TokenType\r\n    | project FoundryResourceId = coalesce(FoundryResourceId, FoundryResourceId1), Deployment = coalesce(Deployment, Deployment1),\r\n        Day = coalesce(Day, Day1), TokenType = coalesce(TokenType, TokenType1), Requests = coalesce(Requests, 0),\r\n        LoggedTokens = todouble(coalesce(LoggedTokens, 0)), BilledTokens = coalesce(BilledTokens, 0.0), BilledCost = coalesce(BilledCost, 0.0), Meters\r\n    | where LoggedTokens != 0 or BilledTokens != 0 or BilledCost != 0\r\n    | join kind=leftouter rates on FoundryResourceId, Deployment, TokenType\r\n    | join kind=leftouter deploymentInfo on FoundryResourceId, Deployment\r\n    | extend Resource = tostring(split(FoundryResourceId, '/')[-1]), LoggedCost = coalesce(LoggedTokens * Rate, 0.0)\r\n    | project-away FoundryResourceId1, Deployment1, TokenType1, FoundryResourceId2, Deployment2;\r\n// One row per deployment and token type over the whole window. Input types whose total matches but whose\r\n// uncached/cached/cache-write split doesn't are marked 'Input split differs'.\r\nlet inputTypes = dynamic(['Input', 'Cached input', 'Cache write']);\r\nlet inputTotals = dailyCompared\r\n    | where TokenType in (inputTypes)\r\n    | summarize InLogged = sum(LoggedTokens), InBilled = sum(BilledTokens) by FoundryResourceId, Deployment\r\n    | extend InputTotalDiffPct = iff(InBilled > 0, 100.0 * (InLogged - InBilled) / InBilled, real(null));\r\nlet summaryRows = dailyCompared\r\n    | summarize Requests = sum(Requests), LoggedTokens = sum(LoggedTokens), BilledTokens = sum(BilledTokens), BilledCost = sum(BilledCost),\r\n        LoggedCost = sum(LoggedCost), Rate = take_any(Rate), Meters = make_set(Meters), Model = take_any(Model), Source = take_any(Source)\r\n        by FoundryResourceId, Resource, Deployment, TokenType\r\n    | extend DiffTokens = LoggedTokens - BilledTokens, DiffCost = LoggedCost - BilledCost,\r\n        DiffPct = iff(BilledTokens > 0, 100.0 * (LoggedTokens - BilledTokens) / BilledTokens, real(null))\r\n    | join kind=leftouter inputTotals on FoundryResourceId, Deployment\r\n    | extend Status = classify(LoggedTokens, BilledTokens, DiffPct, DiffCost, Model, TokenType)\r\n    | extend Status = iff(Status == 'Investigate' and TokenType in (inputTypes) and abs(InputTotalDiffPct) <= tolerancePct, 'Input split differs', Status)\r\n    | project-away FoundryResourceId1, Deployment1;\nlet billedNotComparable = billed\r\n    | where isempty(Deployment) or TokenType in ('Not tokens', 'Unmapped')\r\n    | summarize Quantity = sum(Quantity), Cost = sum(Cost), Days = dcount(Day) by FoundryResourceId, Deployment, Meter, UnitOfMeasure, TokenType\r\n    | extend Reason = case(\r\n        TokenType == 'Not tokens', strcat('Billed per ', UnitOfMeasure, ', not per token. Foundry\\'s request logs have no quantity to compare (hosted agents, Speech, provisioned throughput, platform logs).'),\r\n        isempty(Deployment), 'No deployment tag on the billed row, so it can\\'t be matched to a deployment\\'s logs (for example trial tokens, or a model billed without the tag).',\r\n        'Token meter with no token-type rule. Add a rule to the meter mapping in the workbook queries.')\r\n    | project Resource = tostring(split(FoundryResourceId, '/')[-1]), Deployment = iff(isempty(Deployment), '(no tag)', Deployment), Meter,\r\n        Unit = UnitOfMeasure, Quantity = round(Quantity, 4), Cost = round(Cost, 4), Days, Reason;\r\nlet loggedOnly = summaryRows\r\n    | where Status in ('Logged, not billed', 'Billed elsewhere', 'Not billed (expected)', 'Billed, not logged')\r\n    | project Resource, Deployment, Meter = TokenType, Unit = 'tokens', Quantity = iff(Status == 'Billed, not logged', BilledTokens, LoggedTokens),\r\n        Cost = BilledCost, Days = long(null),\r\n        Reason = case(\r\n            Status == 'Billed elsewhere', 'Logged on the Foundry resource but billed on an Azure Marketplace resource in Claude Consumption Units. Audit it separately (see the guide).',\r\n            Status == 'Not billed (expected)', 'Microsoft-Decision-1 bills input tokens only; its output tokens are logged but not billed.',\r\n            Status == 'Billed, not logged', 'Billed tokens with no matching Foundry log rows. Check that the diagnostic setting sends AzureOpenAIRequestUsage and RequestResponse.',\r\n            'Logged tokens with no billed tokens on this deployment: a model billed without a deployment tag (see the rows above), a free or trial meter, or billing not yet arrived.');\r\nunion billedNotComparable, loggedOnly\r\n| order by Cost desc, Resource asc",
+              "size": 0,
+              "title": "Not comparable with token logs",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Quantity",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "Cost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 4
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": []
+              },
+              "noDataMessage": "Everything billed in this window was compared.",
+              "noDataMessageStyle": 3
+            },
+            "name": "query - not comparable"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "notcomparable"
+      },
+      "name": "group - not comparable"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Is every source present for the audit window? Fix anything that is not **OK** before you trust the summary."
+            },
+            "name": "text - checks intro"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// Data checks: is every source present for the audit window?\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet windowDays = datetime_diff('day', windowEnd, windowStart);\r\nlet selected = datatable(FoundryResourceId: string)[{FoundryResources}] | extend FoundryResourceId = tolower(FoundryResourceId);\r\nlet logStats = workspace('{LogsWorkspace}').AzureDiagnostics\r\n    | where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n    | where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category in ('AzureOpenAIRequestUsage', 'RequestResponse')\r\n    | where _ResourceId in~ ({FoundryResources})\r\n    | summarize UsageLogRequests = dcountif(CorrelationId, Category == 'AzureOpenAIRequestUsage'),\r\n        RequestLogRequests = dcountif(CorrelationId, Category == 'RequestResponse'), LogDays = dcount(startofday(TimeGenerated)), LastLog = max(TimeGenerated)\r\n        by FoundryResourceId = tolower(_ResourceId);\r\nlet billedRaw = FoundryBilledUsage_CL | where UsageDate >= windowStart and UsageDate < windowEnd;\r\nlet latestRuns = billedRaw | summarize arg_max(TimeGenerated, RunId) by SubscriptionId, UsageDate | project SubscriptionId, UsageDate, RunId, CopiedAt = TimeGenerated;\r\nlet copied = latestRuns | summarize CopiedDays = dcount(UsageDate), LastCopy = max(CopiedAt) by SubscriptionId;\r\nlet billedStats = billedRaw\r\n    | join kind=inner latestRuns on SubscriptionId, UsageDate, RunId\r\n    | where Meter != '(copy coverage)'\r\n    | summarize BilledDays = dcount(UsageDate), BilledCost = sum(Cost), Currency = take_any(Currency) by FoundryResourceId, SubscriptionId;\r\nlet gatewayStats = union isfuzzy=true\r\n    (FoundryGatewayRequests_CL | where TimeGenerated >= windowStart and TimeGenerated < windowEnd),\r\n    (datatable(TimeGenerated: datetime, foundry_resource_id: string, apim_request_id: string)[])\r\n    | summarize GatewayRecords = dcount(apim_request_id) by FoundryResourceId = tolower(foundry_resource_id);\r\nselected\r\n| extend SubscriptionId = tostring(split(FoundryResourceId, '/')[2])\r\n| join kind=leftouter logStats on FoundryResourceId\r\n| join kind=leftouter billedStats on FoundryResourceId\r\n| join kind=leftouter copied on $left.SubscriptionId == $right.SubscriptionId\r\n| join kind=leftouter gatewayStats on FoundryResourceId\r\n| extend Check = case(\r\n    isempty(LastCopy), 'No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.',\r\n    CopiedDays < windowDays, strcat('Billed data copied for ', CopiedDays, ' of ', windowDays, ' days. Run the copy for the missing days.'),\r\n    coalesce(UsageLogRequests, 0) + coalesce(RequestLogRequests, 0) == 0 and coalesce(BilledCost, 0.0) > 0, 'Billed but no Foundry logs: check the diagnostic setting and the Foundry logs workspaces.',\r\n    coalesce(UsageLogRequests, 0) + coalesce(RequestLogRequests, 0) == 0, 'No logs and no billed cost in the window.',\r\n    'OK')\r\n| project Resource = tostring(split(FoundryResourceId, '/')[-1]), Check, UsageLogRequests = coalesce(UsageLogRequests, 0),\r\n    RequestLogRequests = coalesce(RequestLogRequests, 0), LogDays = coalesce(LogDays, 0), LastLog, BilledDays = coalesce(BilledDays, 0), WindowDays = windowDays,\r\n    BilledCost = round(coalesce(BilledCost, 0.0), 2), Currency, LastCopy, GatewayRecords = coalesce(GatewayRecords, 0)\r\n| order by BilledCost desc",
+              "size": 0,
+              "title": "Sources per Foundry resource",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Check",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "==",
+                          "thresholdValue": "OK",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "startswith",
+                          "thresholdValue": "No logs and no billed",
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "columnMatch": "UsageLogRequests",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "RequestLogRequests",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledCost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 2
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "GatewayRecords",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": [
+                  {
+                    "columnId": "UsageLogRequests",
+                    "label": "Usage-log requests"
+                  },
+                  {
+                    "columnId": "RequestLogRequests",
+                    "label": "Request-log requests"
+                  },
+                  {
+                    "columnId": "LogDays",
+                    "label": "Days with logs"
+                  },
+                  {
+                    "columnId": "LastLog",
+                    "label": "Last log (UTC)"
+                  },
+                  {
+                    "columnId": "BilledDays",
+                    "label": "Days with billing"
+                  },
+                  {
+                    "columnId": "WindowDays",
+                    "label": "Days in window"
+                  },
+                  {
+                    "columnId": "BilledCost",
+                    "label": "Billed cost"
+                  },
+                  {
+                    "columnId": "LastCopy",
+                    "label": "Last copy (UTC)"
+                  },
+                  {
+                    "columnId": "GatewayRecords",
+                    "label": "Gateway records"
+                  }
+                ]
+              }
+            },
+            "name": "query - coverage"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// Fields in Foundry's usage log. A field the audit doesn't know may carry tokens billed on their own meter.\r\nlet windowStart = startofday({AuditWindow:start});\r\nlet windowEnd = min_of(startofday({AuditWindow:end}), startofday(now()) - 1d);\r\nlet known = dynamic(['modelDeploymentName', 'modelName', 'modelVersion', 'streamType', 'promptTokens', 'cachedTokens', 'cacheWriteTokens',\r\n    'generatedTokens', 'longContextPromptTokens', 'longContextCachedTokens', 'longContextCacheWriteTokens', 'longContextGeneratedTokens',\r\n    'timeToFirstTokenMs', 'timeToLastTokenMs']);\r\nlet used = dynamic(['promptTokens', 'cachedTokens', 'cacheWriteTokens', 'generatedTokens']);\r\nworkspace('{LogsWorkspace}').AzureDiagnostics\r\n| where TimeGenerated >= windowStart and TimeGenerated < windowEnd\r\n| where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category == 'AzureOpenAIRequestUsage'\r\n| where _ResourceId in~ ({FoundryResources})\r\n| summarize arg_max(TimeGenerated, properties_s) by CorrelationId, _ResourceId\r\n| extend u = parse_json(properties_s)\r\n| summarize Requests = count(), FirstSeen = min(TimeGenerated), LongContextTokens = sum(tolong(u.longContextPromptTokens[0]) + tolong(u.longContextGeneratedTokens[0]))\r\n    by KeySet = tostring(bag_keys(u))\r\n| mv-expand Field = parse_json(KeySet) to typeof(string)\r\n| summarize Requests = sum(Requests), FirstSeen = min(FirstSeen), LongContextTokens = sum(LongContextTokens) by Field\r\n| extend Use = case(\r\n    Field in (used), 'Used: token counts compared with the bill',\r\n    Field startswith 'longContext', iff(LongContextTokens > 0, 'Check: long-context tokens present; confirm they are inside the totals', 'Known: long-context split (0 in this window)'),\r\n    Field in (known), 'Known: not a billed quantity',\r\n    'NEW: not known to this workbook; check whether it is billed separately')\r\n| project Field, Use, Requests, FirstSeen\r\n| order by Use asc, Field asc",
+              "size": 0,
+              "title": "Fields in Foundry's usage log (watch for new token fields)",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Use",
+                    "formatter": 18,
+                    "formatOptions": {
+                      "thresholdsOptions": "icons",
+                      "thresholdsGrid": [
+                        {
+                          "operator": "startswith",
+                          "thresholdValue": "NEW",
+                          "representation": "error",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "startswith",
+                          "thresholdValue": "Check",
+                          "representation": "warning",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "startswith",
+                          "thresholdValue": "Used",
+                          "representation": "success",
+                          "text": "{0}{1}"
+                        },
+                        {
+                          "operator": "Default",
+                          "thresholdValue": null,
+                          "representation": "info",
+                          "text": "{0}{1}"
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": []
+              },
+              "noDataMessage": "No usage-log rows in this window.",
+              "noDataMessageStyle": 3
+            },
+            "name": "query - fields"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "// Copy runs: when billed data was read from Cost Management.\r\nFoundryBilledUsage_CL\r\n| where TimeGenerated > ago(60d)\r\n| summarize BilledRows = countif(Meter != '(copy coverage)'), Days = dcount(UsageDate), FromDay = min(UsageDate), ToDay = max(UsageDate),\r\n    Cost = round(sum(Cost), 2), Currency = take_anyif(Currency, isnotempty(Currency)) by CopiedAt = TimeGenerated, RunId, SubscriptionId, CostType\r\n| project CopiedAt, SubscriptionId, CostType, FromDay = format_datetime(FromDay, 'yyyy-MM-dd'), ToDay = format_datetime(ToDay, 'yyyy-MM-dd'),\r\n    Days, BilledRows, Cost, Currency, RunId\r\n| order by CopiedAt desc\r\n| take 50",
+              "size": 0,
+              "title": "Copies of billed data from Cost Management",
+              "showAnalytics": true,
+              "showExportToExcel": true,
+              "timeContext": {
+                "durationMs": 34560000000
+              },
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "crossComponentResources": [
+                "{AuditWorkspace}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "formatters": [
+                  {
+                    "columnMatch": "Cost",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 2
+                      }
+                    }
+                  },
+                  {
+                    "columnMatch": "BilledRows",
+                    "formatter": 0,
+                    "numberFormat": {
+                      "unit": 0,
+                      "options": {
+                        "style": "decimal",
+                        "useGrouping": true,
+                        "maximumFractionDigits": 0
+                      }
+                    }
+                  }
+                ],
+                "rowLimit": 2000,
+                "filter": true,
+                "labelSettings": []
+              },
+              "noDataMessage": "No copies yet. Run Copy-FoundryBilledUsage.ps1.",
+              "noDataMessageStyle": 3
+            },
+            "name": "query - copy runs"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "checks"
+      },
+      "name": "group - checks"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "## How to read this workbook\r\n\r\n**What it checks.** Whether the tokens Microsoft Foundry logged, request by request, add up to what Cost Management billed, and what any difference costs. Cost Management has no per-request data: its finest grain is one UTC day, one deployment (the `deployment` tag) and one meter, and every token type has its own meter. So the workbook adds requests up to that grain, compares token counts first, then prices them at the billed rate.\r\n\r\n**Where the numbers come from**\r\n\r\n| Column | Source |\r\n|---|---|\r\n| Logged tokens | Foundry diagnostic logs. OpenAI models: `AzureOpenAIRequestUsage` (splits uncached, cached and cache-write input). Other models: `RequestResponse`. |\r\n| Billed tokens, billed cost | `FoundryBilledUsage_CL`, copied daily from the Cost Management Query API by Copy-FoundryBilledUsage.ps1. The latest copy of each day is used. |\r\n| Rate per 1M | Billed cost / billed tokens for that deployment and token type in the window. It includes negotiated prices and commitment discounts, not credits or taxes. |\r\n| Logs, priced | Logged tokens x rate. The difference from billed cost is the token difference, priced. |\r\n| Gateway columns (Requests tab) | `FoundryGatewayRequests_CL`, written by your API gateway, one record per request. |\r\n\r\n**Statuses**\r\n\r\n| Status | Meaning |\r\n|---|---|\r\n| Within tolerance | Logged and billed tokens agree within the tolerance, or the cost difference is below the minimum. |\r\n| Input split differs | Total input agrees, but the split between uncached, cached and cache-write input doesn't. Seen on GPT-5.6 models; the cost effect is small. |\r\n| Investigate | A difference larger than the tolerance. Open the row by day, then the Daily tab, to find the day and the requests. |\r\n| Logged, not billed | Tokens in the logs, none billed on that deployment. Often a model billed without a deployment tag (see Not comparable). |\r\n| Billed, not logged | Tokens billed, none in the logs. Check the diagnostic setting. |\r\n| Not billed (expected) | Microsoft-Decision-1 output, which isn't billed. |\r\n| Billed elsewhere | Claude, billed on Azure Marketplace resources in Claude Consumption Units. |\r\n\r\n**Limits to keep in mind**\r\n\r\n- The per-request token fields in Foundry's logs aren't documented on Microsoft Learn, and they changed in mid-October 2026. The Data checks tab lists every field and flags new ones.\r\n- Use whole UTC days, and audit a closed month: Cost Management can rerate the open month until the invoice is issued.\r\n- Provisioned throughput, hosted agents and Speech are billed per hour or per character, not per token. They appear under Not comparable.\r\n- Costs are before credits and taxes. Compare Cost Management with your invoice separately."
+            },
+            "name": "text - help"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "help"
+      },
+      "name": "group - help"
+    }
+  ],
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

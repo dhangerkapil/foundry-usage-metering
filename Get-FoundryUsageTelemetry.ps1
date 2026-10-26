@@ -684,6 +684,7 @@ function Measure-TokenCost {
 #      tested (OpenAI models, grok-4.3, DeepSeek-V4.1-Flash, model-router).
 #      max_tokens was rejected with HTTP 400 by 8 of them: o4-mini, gpt-5-mini,
 #      gpt-5.1, gpt-5.4, gpt-5.4-mini, gpt-5.6-sol, gpt-6-sol, gpt-6-astra.
+#      Mistral-Large-3 rejects max_completion_tokens with HTTP 422 extra_forbidden.
 #      Anthropic takes max_tokens only. On grok-4.3 neither capped reasoning.
 #
 #    FAILURE
@@ -864,10 +865,10 @@ function Invoke-MeteredCompletion {
     foreach ($k in $prof.ExtraHeaders.Keys) { $headers[$k] = $prof.ExtraHeaders[$k] }
     $url = $Endpoint.TrimEnd('/') + $prof.PathSuffix
 
-    # max_completion_tokens on the OpenAI path: every deployment tested took
-    # it, and the reasoning models reject max_tokens. A publisher that wants
-    # max_tokens instead gets one retry - on an HTTP 400, so no charged
-    # response is ever discarded. Anthropic takes max_tokens only.
+    # max_completion_tokens on the OpenAI path: the reasoning models reject
+    # max_tokens. A publisher that wants max_tokens instead gets one retry -
+    # on an HTTP 400, or 422 from Mistral, so no charged response is ever
+    # discarded. Anthropic takes max_tokens only.
     $limitParam = if ($prof.Api -eq 'AnthropicMessages') { 'max_tokens' } else { 'max_completion_tokens' }
     $resp = $null; $status = 0; $body = ''; $sw = $null
 
@@ -902,8 +903,8 @@ function Invoke-MeteredCompletion {
 
         $status = [int]$resp.StatusCode
         $body   = [Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray())
-        if ($attempt -eq 1 -and $status -eq 400 -and $limitParam -eq 'max_completion_tokens' -and
-            $body -match 'max_completion_tokens' -and $body -match '(?i)unsupported|not supported|unrecognized|unknown') {
+        if ($attempt -eq 1 -and $status -in @(400, 422) -and $limitParam -eq 'max_completion_tokens' -and
+            $body -match 'max_completion_tokens' -and $body -match '(?i)unsupported|not supported|unrecognized|unknown|extra_forbidden|not permitted') {
             Write-Verbose "'$Deployment' rejected max_completion_tokens; retrying with max_tokens."
             $limitParam = 'max_tokens'
             continue
@@ -1556,7 +1557,9 @@ if (-not (Test-Path $builder)) {
 . $builder
 $priceTable = Build-FoundryPriceTable -Region $Region -CachePath (Join-Path ([IO.Path]::GetTempPath()) "foundry-prices-$Region.json")
 $built = $priceTable.BuiltAtUtc
-if ($built -is [datetime]) { $built = $built.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) }
+# A fresh build returns the ISO string; a cache read returns [datetime] on PowerShell 7.
+if ($built -isnot [datetime]) { $built = [datetimeoffset]::Parse([string]$built, [cultureinfo]::InvariantCulture).UtcDateTime }
+$built = $built.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
 Write-Host "$($priceTable.MeterCount) token meters in $Region, built $built UTC. LIST prices - no negotiated discount."
 
 $routerMeters = @()

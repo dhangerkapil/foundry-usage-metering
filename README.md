@@ -11,9 +11,22 @@ This repo shows which to use for what, with measured figures rather than documen
 Written for teams building an **AI gateway** in front of Foundry who need to show their own
 users what they are consuming and what it costs.
 
-> **All figures here were measured on 2026-10-06 / 2026-10-07** against one Foundry (AIServices)
+| You want to | Start with |
+|---|---|
+| Measure token **totals and cost** across publishers, price tokens from the Retail Prices API, and parse each publisher's usage block | **This README** and its two scripts |
+| Meter **each request** behind your own gateway: record `apim-request-id`, join it to Foundry's diagnostic logs, and total usage by user, model, project, resource, region or subscription | **[Request-level metering guide](docs/request-level-metering.md)**: step-by-step setup with tested commands and queries, a demo script and access control |
+| **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then the **[implementation guide](docs/billing-audit-implementation-guide.md)** to deploy its workbook and scripts |
+| See where a model call and an **agent** call show up, step by step in the portal and by command | **[Demo walkthrough](docs/demo-walkthrough.md)** |
+| Decide between Foundry's built-in **AI Gateway** and your own gateway, by user, request, project, subscription and other levels | **[AI Gateway comparison](docs/ai-gateway-comparison.md)** |
+
+Read the guides in that order: the billing audit builds on the gateway record and the log
+queries from the request-level guide.
+
+> **Figures here were measured on 2026-10-06 / 2026-10-07** against one Foundry (AIServices)
 > account in `eastus2` running **29 deployments across five publishers** — OpenAI, Anthropic,
-> xAI, DeepSeek and a model-router. Azure changes; re-measure before you rely on any number
+> xAI, DeepSeek and a model-router — and **re-checked on 2026-10-24** on that account and on a
+> second account in another tenant, adding Meta, Mistral AI, Cohere and Microsoft (Phi). A figure
+> that changed carries its later date. Azure changes; re-measure before you rely on any number
 > below. Where something is observed rather than documented by Microsoft, it says so.
 
 ## The short version
@@ -22,8 +35,8 @@ users what they are consuming and what it costs.
 |---|---|---|---|---|
 | **Azure Monitor metrics** | Entra | ~1 min | **Yes — one schema** | **Totals, reconciliation, bypass detection** |
 | `usage` on the inference response | — (already in path) | Zero | Yes, but provider-shaped | **Per-tenant attribution — the only surface that can do it** |
-| `AzureOpenAIRequestUsage` log | Entra | **p50 5 s** | No — OpenAI only | Per-request settlement, joined on `apim-request-id` |
-| `RequestResponse` log | Entra | **p50 120 s** | Yes, with caveats | Per-request tokens for non-OpenAI publishers |
+| `AzureOpenAIRequestUsage` log | Entra | **p50 5 s** | No — OpenAI only | Per-request settlement, joined on `apim-request-id` ([guide](docs/request-level-metering.md)) |
+| `RequestResponse` log | Entra | **p50 120 s** | Yes, with caveats | Per-request tokens for non-OpenAI publishers ([guide](docs/request-level-metering.md)) |
 | ARM model catalog | Entra | Real time | Yes | Model inventory and lifecycle |
 | Azure Retail Prices API | **None** | Real time (cache daily) | No — Anthropic absent | Unit **list** prices |
 | Cost Management Query | Entra | Hours, throttled | Aggregate only for Anthropic | **The invoice.** Nightly reconciliation |
@@ -95,11 +108,15 @@ The scale of the Anthropic omission, measured on 2026-10-06:
 | claude-haiku-4-5 | 373 | 23,244 | 11,684 | **11,560** |
 | claude-sonnet-5 | 165,287 | 0 | 0 | 0 |
 
-For `claude-opus-5-5` the cache traffic is **527× the reported input**, and it sits entirely
-outside `InputTokens` **and** outside `TotalTokens`. An invoice built from input + output alone
-misses almost the entire bill. You need four metrics, not two: `InputTokens`,
-`cacheReadInputTokens`, and `ephemeral5mInputTokens` + `ephemeral1hInputTokens` (cache writes,
-split by TTL — writes price at a **premium**, not a discount).
+For `claude-opus-5-5` cache reads alone are **527× the reported input** (563× with cache
+writes), and they sit entirely outside `InputTokens` **and** outside `TotalTokens`. An invoice
+built from input + output alone misses almost the entire bill. You need four metrics, not two:
+`InputTokens`, `cacheReadInputTokens`, and `ephemeral5mInputTokens` + `ephemeral1hInputTokens`
+(cache writes, split by TTL — writes price at a **premium**, not a discount).
+
+Re-checked on 2026-10-24 with `claude-haiku-4-5`: a 9,000-token cache write, then a 9,000-token
+cache read, each left `input_tokens` at 13. Monitor booked them to `ephemeral5mInputTokens` and
+`cacheReadInputTokens`, outside `InputTokens` and `TotalTokens`.
 
 On the OpenAI path the error runs the other way: cache is folded into `InputTokens` and the
 cache metric stays `0`, so billing all of it at the full input rate overcharges the cached
@@ -142,16 +159,22 @@ Anthropic and **silently under-bills** xAI. Every row below was verified live:
 | Reasoning in `completion_tokens` | **yes** | n/a | **no** | n/a |
 | Streaming usage | needs `include_usage` | automatic; **rejects** `stream_options` | **always sent** | **always sent** |
 | `latency_checkpoint` | yes | no | no | no |
-| `service_tier` on the response | yes | `standard` | **omitted when non-streamed** | yes |
+| `service_tier` on the response | yes | `standard` | **omitted when non-streamed** | **omitted** (2026-10-24) |
 
 `Get-ProviderProfile` encodes this table; `ConvertTo-NormalizedUsage` collapses all of it into
 one schema.
+
+Meta, Mistral AI, Cohere and Microsoft (Phi) follow the OpenAI shape on
+`/openai/v1/chat/completions`, except that Mistral rejects `max_completion_tokens` (below), and
+none of them returned `service_tier` (2026-10-24). The guide's
+[token fields per API](docs/request-level-metering.md#where-the-tokens-are-per-api) also covers
+the Responses API, Embeddings and the Decision API.
 
 ### Anthropic is a different API, not a dialect
 
 ```
 POST /openai/v1/chat/completions   with claude-haiku-4-5
-  -> {"error":{"code":"api_not_supported","message":"Requested API is currently not supported"}}
+  -> 404 {"error":{"code":"api_not_supported","message":"Requested API is currently not supported"}}
 
 POST /anthropic/v1/messages        without anthropic-version
   -> 400 "anthropic-version: header is required"
@@ -162,7 +185,8 @@ outright.
 
 **On the host name:** all three of `<account>.services.ai.azure.com`,
 `<account>.openai.azure.com` and `<account>.cognitiveservices.azure.com` route **both**
-`/openai/v1/chat/completions` and `/anthropic/v1/messages` (tested 2026-10-07).
+`/openai/v1/chat/completions` and `/anthropic/v1/messages` (tested 2026-10-07; the Anthropic path
+again on 2026-10-24).
 Use `.services.ai.azure.com` as the canonical host — it is the one
 Microsoft documents for the unified surface.
 
@@ -201,8 +225,8 @@ and reconcile the *billed* figure against Cost Management rather than assuming e
 | Anthropic `"stream": true` alone | **Yes** (always) |
 | Anthropic + `stream_options` | **HTTP 400** — `"Extra inputs are not permitted"` |
 
-So the common advice "always inject `include_usage`" **breaks every streamed Claude request**.
-Inject it per provider.
+Injecting `stream_options.include_usage` unconditionally **breaks every streamed Claude
+request** with HTTP 400. Inject it per provider.
 
 Anthropic also emits `usage` **twice**:
 
@@ -220,16 +244,18 @@ loses it on exactly the calls where TTFT matters most.
 
 ### Every current OpenAI reasoning flagship rejects `max_tokens`
 
-Tested against all 14 OpenAI-path deployments on the account (2026-10-07):
+Tested against all 14 OpenAI-path deployments on the account (2026-10-07), and against eight
+deployments from seven publishers in a second tenant (2026-10-24):
 
 | Parameter | Result |
 |---|---|
-| **`max_completion_tokens`** | Accepted by **all 14** |
-| `max_tokens` | **Rejected by 8**: o4-mini, gpt-5-mini, gpt-5.1, gpt-5.4, gpt-5.4-mini, gpt-5.6-sol, gpt-6-sol, gpt-6-astra |
-| `max_tokens` (Anthropic path) | **Required** — `max_completion_tokens` is not accepted |
+| **`max_completion_tokens`** | Accepted by **all 14**, and by grok-4.3, DeepSeek-V4.1-Flash, Llama-4-Maverick, cohere-command-a and Phi-4-mini-instruct. **Rejected by Mistral-Large-3** with HTTP 422 `extra_forbidden` |
+| `max_tokens` | **Rejected by 8**: o4-mini, gpt-5-mini, gpt-5.1, gpt-5.4, gpt-5.4-mini, gpt-5.6-sol, gpt-6-sol, gpt-6-astra; also gpt-5.6-terra (2026-10-24) |
+| `max_tokens` (Anthropic path) | **Required** — `max_completion_tokens` alone returns HTTP 400 `max_tokens: Field required` |
 
-Sending the wrong one is HTTP 400, not a warning. Model-name lists rot, so
-`Invoke-MeteredCompletion` detects the error and retries once with the other spelling.
+Sending the wrong one is an error, not a warning: HTTP 400 from OpenAI models, HTTP 422 from
+Mistral. Model-name lists rot, so `Invoke-MeteredCompletion` sends `max_completion_tokens`,
+recognises either rejection and retries once with `max_tokens`.
 
 ### Service tier: only the response is authoritative
 
@@ -268,7 +294,7 @@ Three consequences for a metering system:
    tokens precisely. Only the per-model *dollar* figure is unavailable.
 
 `Get-TokenPrice` returns `BilledOutsideRetailAPI` for Anthropic, and `Get-NearRealTimeCost`
-tags those rows `BillingModel = CCU`.
+tags those rows `BillingModel = Marketplace`.
 
 CCU rates: <https://aka.ms/ccu-pricing> (resolves to
 `platform.claude.com/docs/en/about-claude/pricing`, verified 2026-10-07).
@@ -306,54 +332,67 @@ Other delays, for contrast:
 ### ⚠️ Your clock is not Azure's clock
 
 The local machine ran **21.5–22.1 s behind** Azure's `Date` header across three samples against
-`management.azure.com` (2026-10-07). A metering job that builds a `timespan` from local
+`management.azure.com` (2026-10-07), and **3–5 s ahead** on 2026-10-24: the offset drifts, in
+either direction. A metering job that builds a `timespan` from local
 `UtcNow` and queries "the last 60 seconds" will routinely query a window Azure considers to be
 in the future and get an empty result. **Always lag your query window by at least a minute**,
 or take the time from a server response header.
 
-### ⚠️ Monitor is missing Claude's Responses-API tokens
+### ⚠️ The request log counts Claude's Responses-API calls twice
 
 **Observed, not documented. Verify on your own account.**
 
-On 2026-10-06, `RequestResponse` rows for Claude carried a `modelVersion` of either `1` or `2`
-(neither is a real model version). Rows with `modelVersion = 2` are requests served through the
-**Responses API** (`OperationName = create_response`); rows with `1` came through the Anthropic
-Messages path. They are **distinct requests**, not duplicates — every `CorrelationId` appears
-exactly once.
+A Claude call through the **Responses API** writes two `RequestResponse` rows that carry tokens:
+the `create_response` row under your caller (spelled `create-response` on 2026-10-24, so match
+both), and a copy on the Anthropic Messages path under a Microsoft-internal caller
+(`callerObjectId` `8bf6f34b…`), with a `CorrelationId` of its own.
+Live on 2026-10-24 with `claude-haiku-4-5`:
 
-Azure Monitor's `InputTokens` equals the version-`1` sum **exactly**, and omits the version-`2`
-traffic entirely:
+| Calls | Inline input | `RequestResponse` rows with tokens | Their input |
+|---|---|---|---|
+| 6 Anthropic Messages | 82 | 6 | 82 |
+| 3 Responses API | 3,717 | **6**: 3 `create-response` (1,239 each) + 3 internal copies (1,243 each) | **7,446** |
 
-| Deployment | Monitor `InputTokens` | RR `modelVersion = 1` | RR `modelVersion = 2` | Monitor `ModelRequests` | RR rows, both versions |
-|---|---|---|---|---|---|
-| claude-opus-5 | 173,497 | **173,497** ✔ | 161,001 (not counted) | 76 | 57 + 19 = **76** ✔ |
-| claude-sonnet-5 | 165,287 | **165,287** ✔ | 69,367 (not counted) | 32 | 18 + 14 = **32** ✔ |
+**Azure Monitor counts each call once.** Its `InputTokens` for the window was 3,811: the
+Messages calls plus the internal copies (82 + 3 × 1,243), and `OutputTokens` matched the inline
+output exactly. **`ModelRequests` counts each Responses-API call twice**, once as
+`create-response` and once as `POST /anthropic/v1/messages`.
 
-So `ModelRequests` counts the Responses-API calls but `InputTokens` / `OutputTokens` do not.
-For `claude-opus-5` that is **48% of the day's input tokens invisible to the metric** you were
-told was the source of truth. The same is *not* true on the OpenAI path: `gpt-5.4` served 32 of
-its 40 requests through `create_response` and Monitor's `InputTokens` is the **largest** of the
-three surfaces, so it is clearly counting them.
+The 2026-10-06 figures show the same pattern once the rows are split by caller:
 
-If you serve Claude through the Responses API, cross-check Monitor against `RequestResponse`.
+| Deployment | Monitor `InputTokens` | RR Messages path, your callers | RR internal copies | RR `create_response` |
+|---|---|---|---|---|
+| claude-opus-5 | 173,497 | 12,287 | 161,210 | 161,001 |
+| claude-sonnet-5 | 165,287 | 77,532 | 87,755 | 69,367 |
+
+Monitor equals the first two RR columns to the token. Summing every `RequestResponse` row
+counts the Responses-API traffic twice — **+92.8%** on `claude-opus-5` that day — and
+deduplicating on `CorrelationId` doesn't help, because each copy has its own.
+
+If you meter Claude from `RequestResponse`, keep only your gateway's `callerObjectId`, as the
+guide's [one-row-per-request query](docs/request-level-metering.md#one-row-per-request) does.
+Monitor's token metrics need no correction; divide by `ModelRequests` with care.
 
 ### What Monitor cannot do
 
 - **No tenant dimension.** Hence inline metering. The diagnostic logs carry the caller's object
-  ID, which behind a gateway is the gateway's own identity.
+  ID, which behind a gateway is the gateway's own identity. The guide joins logged tokens to your
+  gateway records to [total them per end user](docs/request-level-metering.md#per-end-user).
 - **A metrics request covers at most 31 days.** A longer `timespan` is **silently shortened** to
   its last 31 days and still returns HTTP 200. Query long periods in pieces.
 - **`$filter` has no prefix wildcards**, and `top` defaults to **10** — on an account with 29
-  deployments the default silently truncates. `PT1M` over 7 days returns HTTP 400.
+  deployments the default silently truncates. `PT1M` over 7 days returned HTTP 400 on
+  2026-10-07, and all 10,080 points on 2026-10-24.
 - **`FoundryModelEstimatedCost` is not a billing source.** Over one reconciliation window it
   reported **$147.62** against **$4,072.34** actually billed — 3.6% of the real figure. Treat it
   as a portal convenience.
-- **No `ProvisionedConsumedTokens`** on a non-PTU account. The cache hit-rate metric is called
-  **`AzureOpenAIContextTokensCacheMatchRate`** (Percent / Average), not `TokensCacheMatchRate`.
+- The cache hit-rate metric is **`AzureOpenAIContextTokensCacheMatchRate`** (Percent / Average).
+  `ProvisionedConsumedTokens` is not available on a non-PTU account.
 
 ### Useful metrics beyond the obvious three
 
-The account exposes **94 metric definitions**. The ones that matter for metering:
+The account exposed **94 metric definitions** on 2026-10-07 and 99 on 2026-10-24. The ones that
+matter for metering:
 
 | Metric | Dimensions | Note |
 |---|---|---|
@@ -373,11 +412,18 @@ dashboard dividing cost by `ModelRequests` will understate cost-per-request badl
 - On `model-router`, the token metrics carry the **router's** version (`2025-11-18`) while
   `ModelRequests` carries the **served model's** version.
 - `__Empty` appears as a `ModelVersion` value.
-- Claude failures are recorded at version `1`, Responses-API Claude traffic at version `2`.
+- On Claude, Monitor records traffic at the deployment's version (`2`, `20251001`) but some
+  failures at `1`: a `count_tokens` 429 on 2026-10-06, a Chat Completions-path 404 on
+  2026-10-24. In `RequestResponse`, every Anthropic Messages row says `1`.
 
 ---
 
 ## Per-request records
+
+> **Setting this up?** The [request-level metering guide](docs/request-level-metering.md) covers
+> it end to end: the diagnostic setting, a dedicated workspace, the fields your gateway records,
+> tested queries, totals by user, model, project, resource, region and subscription, an audit
+> against Cost Management, and access control. This section keeps the measurements behind it.
 
 Monitor aggregates to a 1-minute bucket. If you need to settle **one request** — join a token
 count to a request ID and explain a line on an invoice — aggregates cannot do it.
@@ -387,12 +433,12 @@ There are two diagnostic log categories, and the commonly-cited one is the narro
 | | `AzureOpenAIRequestUsage` | `RequestResponse` |
 |---|---|---|
 | Publishers | **OpenAI only** | **All of them** |
-| Token fields | `promptTokens`, `cachedTokens`, `generatedTokens` | `promptTokens`, `completionTokens` |
+| Token fields | `promptTokens`, `cachedTokens`, `cacheWriteTokens` (from 2026-10-17), `generatedTokens` | `promptTokens`, `completionTokens` |
 | Cache fields | **yes** | **no** |
 | Timing | `timeToFirstTokenMs`, `timeToLastTokenMs` | `DurationMs` |
 | Ingestion lag | p50 **5 s** | p50 **120 s** |
 | Rows per request | 1 | **2** — see below |
-| Join key | `CorrelationId` = `apim-request-id` | same |
+| Join key | `CorrelationId` = `apim-request-id`, except model-router | same |
 
 ### ⚠️ The token fields are JSON **arrays**, not numbers
 
@@ -425,8 +471,12 @@ In `RequestResponse` the same concepts are scalars (`long`).
 | summarize sum(tolong(p.promptTokens[0]))
 ```
 
-`promptTokens` **includes** `cachedTokens`, matching the inline OpenAI block, so billable input
-is `promptTokens[0] − cachedTokens[0]`. There is **no reasoning-token field** in either log.
+`promptTokens` **includes** `cachedTokens` and `cacheWriteTokens`, matching the inline OpenAI
+block, so uncached input is `promptTokens[0] − cachedTokens[0] − cacheWriteTokens[0]`, and
+cache writes bill at their own rate. Before 2026-10-17 the log had no `cacheWriteTokens` field
+and counted cache writes as ordinary input
+([audit](docs/request-level-metering.md#what-adds-up-and-what-doesnt)). There is **no
+reasoning-token field** in either log.
 
 ### ⚠️ `RequestResponse` emits two rows per request
 
@@ -442,7 +492,9 @@ Grouping `create_response` rows by `CorrelationId`:
 The dominant shape is **two rows per request, exactly one of which carries tokens**. Counting
 rows double-counts requests. Deduplicate on `CorrelationId` and keep the token-bearing row.
 Across 7 days, 43,525 correlation IDs had exactly one token-bearing row and only 21 had two, so
-the token row itself is reliable.
+the token row itself is reliable. Deduplicating on `CorrelationId` doesn't remove the internal
+copies that Responses-API calls to Claude, Grok and DeepSeek write, because each copy has its
+own `CorrelationId`; keep only your gateway's `callerObjectId` as well.
 
 ### ⚠️ Two thirds of `RequestResponse` is not inference
 
@@ -494,8 +546,9 @@ input tokens:
 | claude-sonnet-5 | 165,287 | 234,654 | *(n/a)* | **+42.0%** |
 | claude-opus-5-5 | 556,470 | 548,670 | *(n/a)* | −1.4% |
 
-**Eleven of fourteen OpenAI deployments agree to the token.** The Claude divergences are the
-Responses-API gap described earlier. `gpt-5.4` is unexplained — all three surfaces disagree, and
+**Eleven of fourteen OpenAI deployments agree to the token.** The two large Claude divergences
+are the request log's internal copies of Responses-API calls, described earlier; Monitor is
+right there. `gpt-5.4` is unexplained — all three surfaces disagree, and
 Monitor reports the largest figure; a request straddling the UTC day boundary is the most likely
 cause, since the three surfaces timestamp differently. Prefer Monitor, and reconcile over
 windows with idle edges.
@@ -507,24 +560,34 @@ windows with idle edges.
 > building an unmonitored billing pipeline on it.
 
 `CorrelationId` on the log row equals the **`apim-request-id`** response header. That is the
-field to persist in your gateway.
+field to persist in your gateway. The guide lists
+[which calls return it and which match](docs/request-level-metering.md#which-calls-return-apim-request-id):
+every API and provider tested, errors included, except `model-router` calls and the 401 and 404
+errors that are never logged.
 
 Three headers that look like they should work, and do not:
 
 - **`x-request-id`** — returned on every OpenAI-path response, appears **nowhere** in any log.
-- **`x-ms-client-request-id`** — caller-supplied, accepted and echoed back verbatim, but **not
-  persisted**. You cannot stamp your own tenant ID on a call and read it back out.
+- **`x-ms-client-request-id`** — caller-supplied and echoed back on the OpenAI path (not on the
+  Anthropic Messages path, 2026-10-24), but **not persisted**. You cannot stamp your own tenant
+  ID on a call and read it back out.
 - **`Request-Id`** (Anthropic path) — not persisted either.
 
 Attribution has to be held gateway-side, keyed on `apim-request-id`.
 
 ### model-router files its rows under the served model
 
-Per routed request, `RequestResponse` writes a token-bearing row naming the **served** model
-(e.g. `gpt-5.6-luna`), a zero row for that model, and a zero row for `model-router` itself. The
-`AzureOpenAIRequestUsage` row is likewise filed under the **served** model. Requests arriving on
-the Responses API (`create_response`) are the exception — those carry tokens under
-`model-router`.
+Each routed chat completion is logged with the router's deployment name and the **served**
+model's name (e.g. `gpt-5.6-luna`), under a Microsoft-internal `callerObjectId` (`77bf38ae…`)
+and a new `CorrelationId` that doesn't match the response's `apim-request-id`. The
+`AzureOpenAIRequestUsage` row shares that `CorrelationId`. So a routed call **can't be joined**
+to your gateway record; meter it from the response.
+
+The row count changed. On 2026-10-06 to 10-08, `RequestResponse` wrote three rows per routed
+call: the token row, a zero row for the served model and a zero row for `model-router`. On
+2026-10-23 on the same account, and on 2026-10-24 in a second tenant, it wrote only the token
+row. Requests arriving on the Responses API (`create_response`) carried tokens under
+`model-router` itself (2026-10-07 to 10-08).
 
 `ModelRouterRequests` gives you the clean version of this (2026-10-01 → 2026-10-07):
 
@@ -544,24 +607,13 @@ Model Routers DZ 1M Tokens   $0.15 / 1M    (Data Zone)
 
 ### Enable the logs first — they are off by default
 
-```powershell
-az monitor diagnostic-settings create `
-  --name foundry-usage `
-  --resource "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<account>" `
-  --workspace "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.OperationalInsights/workspaces/<ws>" `
-  --logs '[{"category":"AzureOpenAIRequestUsage","enabled":true},{"category":"RequestResponse","enabled":true}]'
-```
-
-Available categories on `Microsoft.CognitiveServices/accounts`:
-
-| Category | Contents |
-|---|---|
-| `AzureOpenAIRequestUsage` | Per-request token counts, OpenAI only, with cache split |
-| `RequestResponse` | Per-request access log, all publishers, tokens but no cache split |
-| `Audit` | Control-plane access |
-| `Trace` | Agent/tool execution traces |
-| `ManagedNetworkEvent` | Managed VNet events |
-| `AllMetrics` | Metric export — *not* needed for Monitor queries, which read the metrics API |
+Follow Steps 1 to 4 of the
+[request-level metering guide](docs/request-level-metering.md#step-1-check-whats-already-configured).
+They check for existing settings, create a dedicated workspace and turn on exactly
+`RequestResponse` and `AzureOpenAIRequestUsage`, with commands tested in two tenants. Of the
+other categories, `Audit` is optional; `Trace` is used only by Custom question answering, and
+neither it, `ManagedNetworkEvent` nor `AllMetrics` helps metering
+([diagnostic logging](https://learn.microsoft.com/en-us/azure/foundry/how-to/diagnostic-logging)).
 
 **Check whether a setting already exists.** All four Cognitive Services accounts in the test
 subscription were configured by **Azure Policy**, not by hand — an enterprise tenant may
@@ -624,14 +676,14 @@ The flag is on every `Measure-RequestCost` result for exactly this reason.
 would expect:
 
 ```
-model.format     ->  present on all 338 entries   'OpenAI', 'OpenAI-OSS', 'Anthropic', ...
-model.publisher  ->  present on only 182 of 338
+model.format     ->  present on all 342 entries   'OpenAI', 'OpenAI-OSS', 'Anthropic', ...
+model.publisher  ->  present on only 186 of 342
 ```
 
-Measured in `eastus2` on 2026-10-07: `publisher` is populated on **every** entry whose `format`
-is something other than `OpenAI` — Anthropic, Cohere, DeepSeek, Meta, Microsoft, Mistral AI,
-MoonshotAI, xAI, Alibaba, Black Forest Labs, OpenAI-OSS — and on **none** of the 156
-`OpenAI`-format entries. 338 − 156 = 182, which is exactly the count above.
+Measured in `eastus2` on 2026-10-24 (338 and 182 on 2026-10-07): `publisher` is populated on
+**every** entry whose `format` is something other than `OpenAI` — Anthropic, Cohere, DeepSeek,
+Meta, Microsoft, Mistral AI, MoonshotAI, xAI, Alibaba, Black Forest Labs, OpenAI-OSS — and on
+**none** of the 156 `OpenAI`-format entries. 342 − 156 = 186, which is exactly the count above.
 
 So reading `publisher` works fine until you hit an OpenAI model, at which point it returns a
 silent null and the lookup fails as `UnknownPublisher`. `Get-FoundryModelCatalog` reads
@@ -686,9 +738,12 @@ Two matching rules prevent incorrect prices:
 - **The filter must be unconditional.** Skipping it when it matches nothing lets a base model
   fall back onto a variant's meter — for example, pricing `gpt-5.3` from `5.3 codex`.
   An empty result means `NoMeter`, not permission to keep the unfiltered set.
-- **The version token must be anchored.** `20` is a substring of `120`, and `4` is a token of
-  `gpt-4-turbo128K`. Unanchored, `gpt-oss-20b` priced from the `120B` meter and `gpt-4o` from
-  `gpt-4-turbo128K` — 4× and 3.2× over, both reported as a confident `Priced`.
+- **The version token must be anchored.** `20` is a substring of `120`, and the bare version
+  token `4` matches `gpt-4-turbo128K` as well as every other `gpt-4*` meter. Without a word
+  boundary, `gpt-oss-20b` — which has only fine-tuning meters and should resolve `NoMeter` — can
+  match the unrelated `120B` meter instead, and `gpt-4o` — which needs `-ModelVersion` and
+  correctly resolves `Ambiguous` — can match `gpt-4-turbo128K`'s meter instead. Both would be
+  reported as a confident `Priced` at the wrong rate.
 
 ### Measured price relationships
 
@@ -718,12 +773,12 @@ against 16.50.
 
 ### Coverage: refusing to answer is a feature
 
-Run against the full `eastus2` catalog on 2026-10-07 — **141 models**:
+Run against the full `eastus2` catalog on 2026-10-24 — **142 models** (141 on 2026-10-07):
 
 ```
-Priced                  86
-NoMeter                 37      <- refuses rather than guesses
-BilledOutsideRetailAPI  14      <- Anthropic, correctly out of scope
+Priced                  88
+NoMeter                 34      <- refuses rather than guesses
+BilledOutsideRetailAPI  16      <- Anthropic, correctly out of scope
 UnknownPublisher         4      <- Black Forest Labs (FLUX) - image models, not token-billed
 Ambiguous                0
 ```
@@ -732,29 +787,31 @@ Ambiguous                0
 Anthropic, xAI, DeepSeek, Mistral AI, Microsoft, Meta, Cohere, Alibaba and MoonshotAI. Not
 covered: Black Forest Labs, AI21 Labs, Core42, NTT DATA, Nixtla, Stability AI.
 
-A looser matcher can increase apparent coverage by returning incorrect prices. The table
-compares loose-match errors with strict-matcher results:
+A looser matcher — one that drops the word-boundary and family-filter checks above — can
+increase apparent coverage by returning a confident price for the wrong model. The strict
+matcher instead returns the status each of these actually needs:
 
-| Model | Loose match resolved to | Error | Strict matcher today |
-|---|---|---|---|
-| `gpt-4o` | `gpt-4-turbo128K` | 3.2× over | `Ambiguous` — needs `-ModelVersion` |
-| `gpt-oss-20b` | `gpt-oss-120B` | 4× over | `NoMeter` (only fine-tuning meters exist) |
-| `DeepSeek-R1` | `V3.1` | 9% under | `Priced` 1.35 from `R1 Inp glbl Tokens` |
-| `mistral-medium-3-5` | `Mistral Large 3` | wrong product | `Priced` 1.50 from `MM3.5 Inp glbl Tokens` |
-| `Phi-4-multimodal` | `Phi-4` | wrong product | `Ambiguous` — several modalities, different prices |
-| `whisper`, `model-router` | `5.5 ShortCo` | unrelated model | `NoMeter` |
+| Model | Strict matcher today |
+|---|---|
+| `gpt-4o` | `Ambiguous` — needs `-ModelVersion` |
+| `gpt-oss-20b` | `NoMeter` — only fine-tuning meters exist |
+| `DeepSeek-R1` | `Priced` 1.35 from `R1 Inp glbl Tokens` |
+| `mistral-medium-3-5` | `Priced` 1.50 from `MM3.5 Inp glbl Tokens` |
+| `Phi-4-multimodal-instruct` | `Ambiguous` — several modalities, different prices |
+| `whisper`, `model-router` | `NoMeter` |
 
-All of those returned `Status = Priced` with no warning. **A billing system that is wrong 20% of
-the time and never says so is worse than one that answers 60% of the time and flags the rest.**
+A matcher without these checks would return `Status = Priced` for all six, with no warning that
+the price came from the wrong model. **A billing system that answers 62% of the time (88 of 142)
+and flags the rest is safer than one that answers more often by guessing.**
 
-Verified live (2026-10-07):
+Verified live (2026-10-24):
 
 ```
 claude-opus-4-6      -> BilledOutsideRetailAPI   price = <null>
-DeepSeek-V4.1-Flash  -> NoMeter                  price = <null>    (real GA model)
+gpt-oss-20b          -> NoMeter                  price = <null>    (only fine-tuning meters)
 DeepSeek-V3.2        -> Priced                   price = 0.58
 gpt-4o               -> Ambiguous                price = <null>    (3 meters, 2 prices)
-Measure-RequestCost on an unpriced model -> CostUSD = <null>, not 0
+Measure-RequestCost on gpt-oss-20b -> CostUSD = <null>, not 0
 ```
 
 **Six of the 29 live deployments on the test account return `NoMeter` at the default context
@@ -849,6 +906,17 @@ Anthropic and xAI defects survived the first pass.
 
 ## What's in here
 
+The documents are in [`docs/`](docs) and listed in the table at the top. The code:
+
+| File | Purpose |
+|---|---|
+| [`Get-FoundryUsageTelemetry.ps1`](Get-FoundryUsageTelemetry.ps1) | The telemetry tiers, sections 1 to 6. Functions below |
+| [`Build-FoundryPriceTable.ps1`](Build-FoundryPriceTable.ps1) | The cached price table, dot-sourced by the telemetry script. Functions below |
+| [`Invoke-ProviderMeteringDemo.ps1`](Invoke-ProviderMeteringDemo.ps1) | Re-runs this README's provider findings against your own Foundry resource and marks each one PASS or DIFFERS |
+| [`docs/Invoke-RequestMeteringDemo.ps1`](docs/Invoke-RequestMeteringDemo.ps1) | Runs Steps 4 to 6 of the request-level guide as a live demo |
+| [`billing-audit/`](billing-audit) | The billing audit: Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-implementation-guide.md#script-reference)) |
+| [`docs/images/`](docs/images) | The request-level guide's flow diagram, as PNG, SVG and draw.io source |
+
 **`Get-FoundryUsageTelemetry.ps1`** — the telemetry tiers:
 
 | Function | Purpose |
@@ -857,7 +925,7 @@ Anthropic and xAI defects survived the first pass.
 | `Invoke-ArmWithRetry` | Shared throttle-aware ARM caller |
 | `Get-ArmCollection` | Paged ARM reader — **follows `nextLink` even from an empty first page** |
 | `ConvertTo-DateText` | Keeps ISO strings as strings; see the date-coercion gotcha below |
-| `Format-Number` | Formatting that does not silently round large token counts |
+| `Format-Number` | Money and rates as text, which `Format-Table` would round to two decimals |
 | `Get-FoundryModelCatalog` | Model inventory, de-duplicated across SKUs, publisher from `format` |
 | `Get-FoundryDeployments` | Deployment → publisher join, from `properties.model.format` |
 | `Get-AzureRetailPrices` | Raw price rows with per-row unit normalisation |
@@ -868,7 +936,7 @@ Anthropic and xAI defects survived the first pass.
 | `ConvertTo-NormalizedUsage` | Collapses every publisher's usage block into one schema |
 | `Invoke-MeteredCompletion` | Provider-aware metering wrapper — routing, conditional `include_usage`, `max_completion_tokens` retry |
 | `Get-TokenUsage` | **Azure Monitor token metrics — the preferred cross-publisher source** |
-| `Get-NearRealTimeCost` | The join: tokens × cached price, tagged `Derived` / `CCU` / `NoMeter` |
+| `Get-NearRealTimeCost` | The join: tokens × cached price, tagged `Derived`, `Router`, `Marketplace`, `Capacity` or `NoMeter` |
 | `Get-BilledCost` | Cost Management with 429 backoff |
 
 **`Build-FoundryPriceTable.ps1`** — the cached price table:
@@ -959,9 +1027,12 @@ serviceId, serviceName, skuId, skuName, tierMinimumUnits, type, unitOfMeasure, u
 
 ### Coverage is incomplete, by design and by gap
 
-Some models are deployable, GA, consuming quota, and have **no published price meter at all** —
-`DeepSeek-V4.1-Flash` bills on `DS30 1M Tokens` and `DS31 1M Tokens`, meters that only Cost
-Management shows. Handle a null price explicitly.
+Some models are deployed, consuming quota and billed, yet have **no published price meter at
+all** — `Microsoft-Decision-1` resolved `NoMeter` on 2026-10-24, while Cost Management bills its
+input tokens. Gaps also close: on 2026-10-07 `DeepSeek-V4.1-Flash` billed on `DS30 1M Tokens`
+and `DS31 1M Tokens`, meters that only Cost Management showed, and by 2026-10-24 it billed on
+list meters (`V4.1 Flash Input Glbl 1M Tokens`, $0.30 per 1M). Handle a null price explicitly,
+and re-run `Get-UnpricedModels` when the catalog changes.
 
 Anthropic has no family in this API at all; see
 [Anthropic bills through Azure Marketplace](#anthropic-bills-through-azure-marketplace).
@@ -970,12 +1041,15 @@ Anthropic has no family in this API at all; see
 
 ## Two PowerShell/KQL traps worth naming
 
-**`ConvertFrom-Json` turns version strings into dates.** `Invoke-RestMethod` and
-`ConvertFrom-Json` coerce anything ISO-shaped into `[datetime]` with `Kind = Utc` — including a
-model version like `"2025-08-07"`, which then renders as `2025-08-07T00:00:00.0000000Z` and no
-longer matches the catalog. Worse, `[datetime]::Parse($x).ToUniversalTime()` then shifts it by
-your local offset. On PowerShell 7.5+ use `ConvertFrom-Json -DateKind String`; below that, guard
-with a capability check, because the parameter does not exist:
+**Version strings turn into dates.** In the diagnostic logs, `parse_json(properties_s)` types a
+model version such as `"2025-04-14"` as a KQL `datetime`, so `tostring(p.modelVersion)` returns
+`2025-04-14T00:00:00.0000000Z` and no longer matches the catalog; read it from the raw text with
+`extract()` instead. `Invoke-RestMethod` and `ConvertFrom-Json` then coerce that full timestamp,
+like any ISO timestamp, into `[datetime]` with `Kind = Utc`, and
+`[datetime]::Parse($x).ToUniversalTime()` shifts it by your local offset. A bare `"2025-04-14"`
+stayed a string on PowerShell 7.6.7 (2026-10-24). On PowerShell 7.5+ use
+`ConvertFrom-Json -DateKind String`; below that, guard with a capability check, because the
+parameter does not exist:
 
 ```powershell
 $jsonArgs = @{}
@@ -1001,7 +1075,8 @@ way puts half your data in the year 1601.
                 │  ② endpoint   → /openai/v1/chat/completions                      │
                 │                 /anthropic/v1/messages        ← Anthropic *      │
                 │  ③ limit param  max_completion_tokens                            │
-                │                 max_tokens                    ← Anthropic * only │
+                │                 max_tokens                    ← Anthropic *      │
+                │                 max_tokens                    ← Mistral * (422)  │
                 │  ④ streaming    stream_options.include_usage   ← OpenAI only     │
                 │                 omit entirely                 ← Anthropic * 400  │
                 │  ⑤ forward, capture usage + apim-request-id                      │
@@ -1023,8 +1098,8 @@ way puts half your data in the year 1601.
  list prices    ALL publishers     PER REQUEST      PER REQUEST       daily grain
  no Anthropic * one schema         OpenAI ONLY *    all publishers    Anthropic = SaaS,
                 no tenant dim      OFF BY DEFAULT   2 rows/request    off-account *
-                missing Claude     cache split      no cache split
-                Responses API *    join: apim-request-id
+                Claude Responses   cache split      no cache split
+                API: 2 requests *  join: apim-request-id
     │               │                   │                 │                 │
     ▼               ▼                   ▼                 ▼                 ▼
  unit price     reconcile gateway   per-request      per-request       nightly computed
@@ -1033,7 +1108,8 @@ way puts half your data in the year 1601.
 ```
 
 `*` marks a point where a publisher diverges from the OpenAI-shaped default. Every one of them
-fails *open* — HTTP 200 with wrong or missing numbers — except the three that return HTTP 400.
+fails *open* — HTTP 200 with wrong or missing numbers — except the four that return an HTTP error
+(404, 400 or 422).
 
 | `*` | Divergence | If you ignore it |
 |---|---|---|
@@ -1042,9 +1118,10 @@ fails *open* — HTTP 200 with wrong or missing numbers — except the three tha
 | Anthropic fields | `input_tokens` / `output_tokens`, no `total_tokens` | Silent **0** — Claude billed as free |
 | Anthropic cache | `input_tokens` **excludes** cache; the real volume is in four separate metrics | Under-bill by **100×+** on a cache-heavy workload |
 | Anthropic cost | SaaS/CCU via Marketplace, off the Foundry account entirely | A null that looks like a coverage gap, and an account query that shows no Claude spend |
-| Anthropic + Responses API | Monitor's token metrics omit it; `ModelRequests` counts it | Up to **48%** of input tokens invisible |
+| Anthropic + Responses API | A second token row in `RequestResponse` under an internal caller, and two `ModelRequests`; Monitor's token metrics count it once | Request-log sums overcount — **+92.8%** on one deployment-day |
 | xAI reasoning | `reasoning_tokens` excluded from `completion_tokens`, included in `total_tokens`, and **not billed** | Under-report the work, or **19× over-bill** if you use `Total − In` |
 | OpenAI o/5/6 | `max_tokens` rejected, needs `max_completion_tokens` | HTTP 400 on every reasoning model |
+| Mistral AI | `max_completion_tokens` rejected with HTTP 422 `extra_forbidden` | Every Mistral call fails unless you retry with `max_tokens` |
 | Context-banded models | `gpt-5.6-*`, `gpt-6-*` have **no** Standard-tier meter | `NoMeter` on six live deployments |
 | Per-request log | `AzureOpenAIRequestUsage` is OpenAI-only, off by default, and array-encoded | Zero from every KQL sum you write |
 
@@ -1066,7 +1143,7 @@ gap between gateway and Monitor is a bypass or a parsing defect.
 - [ ] **Add `reasoning_tokens` to reported output on xAI**, and do *not* add them on OpenAI
 - [ ] Recompute `total_tokens` yourself; Anthropic has none and xAI's disagrees
 - [ ] Send `max_completion_tokens` on the OpenAI path and `max_tokens` on the Anthropic path;
-      retry once with the other spelling on HTTP 400
+      retry once with `max_tokens` on HTTP 400 (OpenAI models) or HTTP 422 (Mistral)
 
 **Streaming**
 
@@ -1090,15 +1167,19 @@ gap between gateway and Monitor is a bypass or a parsing defect.
 
 **Per-request settlement**
 
+- [ ] Set up the logs and queries with the [request-level metering guide](docs/request-level-metering.md)
 - [ ] Enable `AzureOpenAIRequestUsage` **and** `RequestResponse` — neither emits by default
 - [ ] Check whether Azure Policy already created a diagnostic setting before adding one
 - [ ] Index the token fields: `tolong(p.promptTokens[0])`, not `tolong(p.promptTokens)`
-- [ ] **Deduplicate `RequestResponse` on `CorrelationId`** — two rows per request, one with tokens
+- [ ] **Deduplicate `RequestResponse` on `CorrelationId`** — two rows per request, one with tokens —
+      and keep only your gateway's `callerObjectId`, which drops internal copies of Responses-API calls
 - [ ] Filter `RequestResponse` to rows that actually carry tokens; ~66% are not inference
 - [ ] Persist **`apim-request-id`** with your tenant ID — it is the `CorrelationId` join key
+      (except for `model-router` calls, which you meter from the response alone)
 - [ ] Do **not** rely on `x-request-id`, `x-ms-client-request-id` or Anthropic's `Request-Id`;
       none reaches any log
-- [ ] Billable input from the usage log is `promptTokens[0] − cachedTokens[0]`
+- [ ] Uncached input from the usage log is `promptTokens[0] − cachedTokens[0] − cacheWriteTokens[0]`;
+      price cache writes separately
 - [ ] Re-scan a late window: `RequestResponse` p99 is 220 s but the observed max was 3h 45m
 
 **Reconciliation**
@@ -1110,20 +1191,24 @@ gap between gateway and Monitor is a bypass or a parsing defect.
       `ephemeral5mInputTokens` + `ephemeral1hInputTokens`. They sit outside `TotalTokens`
 - [ ] **Do not bill OpenAI `InputTokens` at the full input rate** — it already includes cache
       reads, which Monitor does not break out
-- [ ] Lag your query window: the local clock ran ~22 s behind Azure
+- [ ] Lag your query window by at least a minute: the local clock ran 22 s behind Azure on
+      2026-10-07 and 3–5 s ahead on 2026-10-24
 - [ ] Split any lookback longer than 31 days; a longer `timespan` is silently truncated
 - [ ] Set `top` explicitly on metrics queries — it defaults to 10
-- [ ] Filter `ModelRequests` by `StatusCode`; it counts 429s and 400s
+- [ ] Filter `ModelRequests` by `StatusCode`; it counts 429s and 400s, and counts a Claude
+      Responses-API call twice
 - [ ] Reconcile over windows with idle edges
 - [ ] Alert when `monitor_tokens − gateway_tokens` exceeds a threshold
 - [ ] Never record zero tokens from a missing usage block — mark the window unknown
-- [ ] Run Cost Management **once nightly**, with 429 backoff, and alert on drift
+- [ ] Run Cost Management **once nightly**, with 429 backoff, and alert on drift. The
+      [billing audit](docs/billing-audit.md) does this in an Azure Monitor workbook
 - [ ] Remember Claude spend is **not on the account** — query Marketplace SaaS resources
 - [ ] Capture `ServiceTierRequest` vs `ServiceTierResponse` to detect silent tier downgrades
 
 ## Requirements
 
-- PowerShell **7.0+** (`-DateKind String` needs 7.5+; the code degrades gracefully below it)
+- PowerShell **7.0+**. The scripts don't use `-DateKind`; `ConvertTo-DateText` handles the dates
+  `ConvertFrom-Json` creates
 - Azure CLI, signed in (`az login`)
 - `Build-FoundryPriceTable.ps1` in the same folder as `Get-FoundryUsageTelemetry.ps1`
 
@@ -1139,8 +1224,10 @@ No API keys — every call uses an Entra token:
 ### RBAC
 
 These come from the role definitions and the Cost Management docs. **Least privilege was not
-tested** — the test identity held Owner, Foundry User, Cognitive Services User and Cognitive
-Services OpenAI User.
+tested for these scripts** — the test identity held Owner, Foundry User, Cognitive Services User
+and Cognitive Services OpenAI User. The guide's request-level path was: a gateway identity with
+only **Foundry User** called every model, and **Log Analytics Reader** alone ran every query
+([roles](docs/request-level-metering.md#roles)).
 
 | What | Role | Scope |
 |---|---|---|
@@ -1158,6 +1245,7 @@ Services OpenAI User.
 - [Monitor model deployments in Microsoft Foundry Models](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/how-to/monitor-models)
 - [Monitoring data reference for Azure OpenAI](https://learn.microsoft.com/en-us/azure/foundry/openai/monitor-openai-reference) — metric and log category schemas
 - [Diagnostic settings in Azure Monitor](https://learn.microsoft.com/en-us/azure/azure-monitor/essentials/diagnostic-settings)
+- [Enable diagnostic logging for Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/how-to/diagnostic-logging) — log categories, including `Trace`
 - [Microsoft Foundry SDKs and endpoints](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/sdk-overview) — including the Anthropic SDK against `/anthropic`
 - [Cost Management — Query: Usage](https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage)
 - [Plan and manage costs for Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/concepts/manage-costs)
@@ -1182,7 +1270,7 @@ MIT. See [LICENSE](LICENSE).
 This is a personal project, provided as-is. It is not an official Microsoft product, is not
 supported by Microsoft, and carries no warranty. The Azure API surface it depends on may change.
 Several behaviours documented here — the `apim-request-id` join, the array encoding of the
-usage-log token fields, the Claude Responses-API gap in Azure Monitor, and the xAI reasoning
-exclusion — are **observed, not published contracts**. The measured figures were taken on
-**2026-10-06 and 2026-10-07** against a single account and should be re-verified before you rely
-on them.
+usage-log token fields, the request log's internal copies of Claude Responses-API calls, and the
+xAI reasoning exclusion — are **observed, not published contracts**. The measured figures were
+taken on **2026-10-06 and 2026-10-07** against a single account, re-checked on **2026-10-24** on
+that account and a second one, and should be re-verified before you rely on them.

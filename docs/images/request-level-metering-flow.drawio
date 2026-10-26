@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="request-level-metering" name="Request-level metering">
+    <mxGraphModel dx="1720" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1760" pageHeight="920" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title and legend -->
+        <mxCell id="title" value="Request-level metering: your API gateway + Microsoft Foundry" style="text;html=1;fontSize=22;fontStyle=1;fontColor=#1F1F1F;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="25" width="760" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="" style="rounded=1;arcSize=6;html=1;fillColor=#FFFFFF;strokeColor=#BFBFBF;" vertex="1" parent="1">
+          <mxGeometry x="880" y="25" width="830" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="legTitle" value="Legend" style="text;html=1;fontSize=13;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="895" y="35" width="60" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="legSolid" value="" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#333333;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="965" y="50" as="sourcePoint" />
+            <mxPoint x="1025" y="50" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legSolidT" value="request / response path" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1035" y="35" width="170" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="legDash" value="" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#5C2D91;dashed=1;dashPattern=8 5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1215" y="50" as="sourcePoint" />
+            <mxPoint x="1275" y="50" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legDashT" value="automatic log export" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1285" y="35" width="150" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="legJoin" value="" style="html=1;startArrow=block;startFill=1;endArrow=block;endFill=1;strokeWidth=3;strokeColor=#107C10;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1445" y="50" as="sourcePoint" />
+            <mxPoint x="1505" y="50" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legJoinT" value="join (step 6)" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1515" y="35" width="120" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- App / end user -->
+        <mxCell id="app" value="App / end user" style="image;aspect=fixed;html=1;image=img/lib/azure2/identity/Users.svg;fontSize=13;fontStyle=1;verticalLabelPosition=bottom;verticalAlign=top;labelBackgroundColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry x="90" y="178" width="64" height="64" as="geometry" />
+        </mxCell>
+
+        <!-- Your API gateway -->
+        <mxCell id="gw" value="&lt;b style=&quot;font-size:15px&quot;&gt;Your API gateway&lt;/b&gt;&lt;br&gt;&lt;br&gt;knows the end-user identity&lt;br&gt;calls Foundry as one&lt;br&gt;managed identity" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#F3F2F1;strokeColor=#605E5C;strokeWidth=2;fontSize=13;fontColor=#1F1F1F;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="320" y="130" width="280" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="gwMi" value="" style="image;aspect=fixed;html=1;image=img/lib/azure2/identity/Managed_Identities.svg;" vertex="1" parent="1">
+          <mxGeometry x="560" y="110" width="40" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Microsoft Foundry resource -->
+        <mxCell id="foundry" value="" style="rounded=1;arcSize=3;html=1;fillColor=#EAF3FC;strokeColor=#0078D4;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="900" y="100" width="810" height="330" as="geometry" />
+        </mxCell>
+        <mxCell id="foundryIcon" value="" style="image;aspect=fixed;html=1;image=img/lib/azure2/ai_machine_learning/AI_Studio.svg;" vertex="1" parent="1">
+          <mxGeometry x="920" y="115" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="foundryTitle" value="&lt;b style=&quot;font-size:16px&quot;&gt;Microsoft Foundry resource&lt;/b&gt;&lt;br&gt;Models from many providers, served through these API paths" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;fontColor=#1F1F1F;" vertex="1" parent="1">
+          <mxGeometry x="980" y="112" width="600" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="pathOpenAI" value="&lt;b&gt;OpenAI-compatible path&lt;/b&gt;&amp;nbsp;&amp;nbsp;/openai/v1/...&amp;nbsp;&amp;nbsp;(Chat Completions, Responses, Embeddings)&lt;br&gt;OpenAI · xAI (Grok) · DeepSeek · Meta (Llama) · Mistral · Cohere · Microsoft (Phi) · model-router" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0078D4;fontSize=13;align=left;spacingLeft=12;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="920" y="180" width="770" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="pathAnthropic" value="&lt;b&gt;Anthropic path&lt;/b&gt;&lt;br&gt;/anthropic/v1/messages&lt;br&gt;Anthropic (Claude)&lt;br&gt;&lt;i&gt;Claude also works on the Responses API&lt;/i&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0078D4;fontSize=13;align=left;spacingLeft=12;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="920" y="275" width="375" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="pathDecision" value="&lt;b&gt;Microsoft-Decision-1&lt;/b&gt; (its own path)&lt;br&gt;/providers/microsoft/v1/systemone" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0078D4;fontSize=13;align=left;spacingLeft=12;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1315" y="275" width="375" height="135" as="geometry" />
+        </mxCell>
+
+        <!-- Step 1: app to gateway, and response back to app -->
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#333333;exitX=1;exitY=0.15;exitDx=0;exitDy=0;entryX=0;entryY=0.387;entryDx=0;entryDy=0;" edge="1" parent="1" source="app" target="gw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1t" value="request" style="text;html=1;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="200" y="148" width="80" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="e1r" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#333333;exitX=0;exitY=0.68;exitDx=0;exitDy=0;entryX=1;entryY=0.84;entryDx=0;entryDy=0;" edge="1" parent="1" source="gw" target="app">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1rt" value="response" style="text;html=1;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="195" y="240" width="90" height="24" as="geometry" />
+        </mxCell>
+
+        <!-- Step 2: gateway to Foundry -->
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#333333;exitX=1;exitY=0.3;exitDx=0;exitDy=0;entryX=0;entryY=0.227;entryDx=0;entryDy=0;" edge="1" parent="1" source="gw" target="foundry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2t" value="Forward request as one&lt;br&gt;managed identity (Entra ID)" style="text;html=1;fontSize=13;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="655" y="125" width="230" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- Step 3: Foundry back to gateway -->
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#333333;exitX=0;exitY=0.4545;exitDx=0;exitDy=0;entryX=1;entryY=0.8;entryDx=0;entryDy=0;" edge="1" parent="1" source="foundry" target="gw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3t" value="Response (every one, incl. errors&lt;br&gt;such as 400 / 401 / 404 / 429)&lt;br&gt;header: &lt;b&gt;apim-request-id&lt;/b&gt;&lt;br&gt;body: token usage" style="text;html=1;fontSize=13;align=center;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="625" y="262" width="260" height="76" as="geometry" />
+        </mxCell>
+
+        <!-- Step 4: gateway writes record -->
+        <mxCell id="records" value="&lt;b style=&quot;font-size:15px&quot;&gt;Gateway records (your store)&lt;/b&gt;&lt;br&gt;One record per call:&lt;br&gt;• timestamp&lt;br&gt;• end user&lt;br&gt;• deployment&lt;br&gt;• status, latency&lt;br&gt;• &lt;b&gt;apim-request-id&lt;/b&gt;&lt;br&gt;• token usage (from response body)&lt;br&gt;• optional: prompt / response text or a hash&lt;br&gt;&lt;i&gt;The only place with end-user identity&lt;br&gt;and prompt / response text&lt;/i&gt;" style="rounded=1;arcSize=5;whiteSpace=wrap;html=1;fillColor=#FFF8E1;strokeColor=#B58900;strokeWidth=2;fontSize=13;align=left;spacingLeft=14;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="290" y="600" width="340" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#333333;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="gw" target="records">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4t" value="Write one gateway&lt;br&gt;record per call" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="485" y="410" width="150" height="44" as="geometry" />
+        </mxCell>
+
+        <!-- Step 5: diagnostic setting to Log Analytics -->
+        <mxCell id="diag" value="" style="image;aspect=fixed;html=1;image=img/lib/azure2/management_governance/Diagnostics_Settings.svg;" vertex="1" parent="1">
+          <mxGeometry x="1032" y="485" width="56" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="diagT" value="&lt;b&gt;Diagnostic setting&lt;/b&gt; on the Foundry resource&lt;br&gt;sends 2 log categories automatically" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1100" y="490" width="380" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="e5a" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#5C2D91;dashed=1;dashPattern=8 5;exitX=0.1975;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="foundry" target="diag">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="law" value="Log Analytics workspace (dedicated)" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#F3EEF9;strokeColor=#5C2D91;strokeWidth=2;fontSize=15;fontStyle=1;align=left;verticalAlign=top;spacingLeft=72;spacingTop=22;" vertex="1" parent="1">
+          <mxGeometry x="900" y="610" width="480" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="lawIcon" value="" style="image;aspect=fixed;html=1;image=img/lib/azure2/analytics/Log_Analytics_Workspaces.svg;" vertex="1" parent="1">
+          <mxGeometry x="918" y="622" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lawBody" value="Table: &lt;b&gt;AzureDiagnostics&lt;/b&gt;&lt;br&gt;• Request and Response Logs (RequestResponse)&lt;br&gt;• Azure OpenAI Request Usage (AzureOpenAIRequestUsage)&lt;br&gt;&lt;br&gt;Metadata and token counts only.&lt;br&gt;&lt;b&gt;Never&lt;/b&gt; prompt or response text.&lt;br&gt;&lt;br&gt;Arrives in ~1–5 minutes; first data can take&lt;br&gt;up to 2 hours after enabling." style="text;html=1;fontSize=13;align=left;verticalAlign=top;whiteSpace=wrap;" vertex="1" parent="1">
+          <mxGeometry x="920" y="680" width="450" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="e5b" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#5C2D91;dashed=1;dashPattern=8 5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.3333;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="diag" target="law">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Step 6: join -->
+        <mxCell id="e6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;startArrow=block;startFill=1;endArrow=block;endFill=1;strokeWidth=3;strokeColor=#107C10;exitX=1;exitY=0.5185;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="records" target="law">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6t" value="&lt;b&gt;Join on&lt;/b&gt;&lt;br&gt;apim-request-id =&lt;br&gt;CorrelationId" style="text;html=1;fontSize=13;align=center;verticalAlign=bottom;" vertex="1" parent="1">
+          <mxGeometry x="650" y="655" width="230" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="e6u" value="per-request, per-user metering;&lt;br&gt;reconcile gateway token counts&lt;br&gt;with Foundry's logged counts" style="text;html=1;fontSize=13;align=center;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="645" y="765" width="240" height="64" as="geometry" />
+        </mxCell>
+
+        <!-- Step 7: access control -->
+        <mxCell id="access" value="&lt;b style=&quot;font-size:15px&quot;&gt;Access control&lt;/b&gt;&lt;br&gt;&lt;br&gt;• Dedicated workspace + Azure RBAC&lt;br&gt;&lt;br&gt;• Optional: Protected tables (preview) on the content-bearing table&lt;br&gt;&lt;br&gt;• AzureDiagnostics holds no prompt / response text" style="rounded=1;arcSize=5;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#A4262C;strokeWidth=2;dashed=1;dashPattern=6 4;fontSize=13;align=left;spacingLeft=14;spacingRight=10;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1420" y="610" width="290" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="" style="html=1;endArrow=none;strokeWidth=2;strokeColor=#A19F9D;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="law" target="access">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Numbered step markers -->
+        <mxCell id="n1" value="1" style="ellipse;html=1;aspect=fixed;fillColor=#0078D4;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="222" y="173" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n2" value="2" style="ellipse;html=1;aspect=fixed;fillColor=#0078D4;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="620" y="160" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n3" value="3" style="ellipse;html=1;aspect=fixed;fillColor=#0078D4;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="845" y="235" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n4" value="4" style="ellipse;html=1;aspect=fixed;fillColor=#0078D4;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="445" y="417" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n5" value="5" style="ellipse;html=1;aspect=fixed;fillColor=#5C2D91;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1045" y="560" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n6" value="6" style="ellipse;html=1;aspect=fixed;fillColor=#107C10;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="750" y="725" width="30" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="n7" value="7" style="ellipse;html=1;aspect=fixed;fillColor=#A4262C;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontSize=15;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1405" y="595" width="30" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
