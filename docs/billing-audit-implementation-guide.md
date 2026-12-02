@@ -805,6 +805,44 @@ the identity by itself.
 - **With `*`:** subscriptions where the identity can't read cost (HTTP 401 or 403) are skipped and
   listed in a warning. With an explicit list, the same error stops the run.
 
+### Export-FoundryTokenMetrics.ps1
+
+Exports daily token metrics from Azure Monitor to a CSV file before the 93-day retention drops
+them. It's read-only and separate from the audit: it needs no workspace or data collection rule.
+It runs locally with the Azure CLI identity, and Reader or Monitoring Reader on the Foundry
+resources is enough. Why it exists: [Export the token metrics before they expire](../README.md#export-the-token-metrics-before-they-expire).
+
+| Parameter | Required | Default | Description |
+|---|---|---|---|
+| `-SubscriptionId` | This or `-FoundryResourceId` | | Every Foundry resource (kinds `AIServices` and `OpenAI`) in these subscriptions, separated by commas |
+| `-FoundryResourceId` | This or `-SubscriptionId` | | These Foundry resources, separated by commas. Can be combined with `-SubscriptionId`. |
+| `-Days` | | `93` | Whole UTC days to export, ending yesterday, from 1 to 93 |
+| `-OutFile` | | `foundry-token-metrics-<first day>-<last day>.csv` | The CSV file to write |
+
+The CSV has one row per UTC day, resource, deployment, model and metric:
+
+| Column | Content |
+|---|---|
+| `Day` | The UTC day, `yyyy-MM-dd` |
+| `ResourceId`, `Resource` | The Foundry resource's ID and name |
+| `Deployment`, `Model` | The `ModelDeploymentName` and `ModelName` dimensions |
+| `DeploymentType` | The deployment's SKU from Azure Resource Manager, for example `GlobalStandard` or `DataZoneStandard`. Empty if the deployment no longer exists. |
+| `Metric`, `MetricName` | The metric's REST API name and its name in the portal |
+| `Tokens` | The day's total |
+
+**How it behaves:**
+
+- **Requests:** one per resource and 30 days, for all five metrics, split by deployment and model
+  with `top=500`. It warns if a metric returns 500 series, the most one request returns.
+- **Empty days:** a day with no tokens for a metric has no row. Azure Monitor returned those days
+  as zeros in our tests.
+- **The oldest day:** it starts at the oldest whole UTC day Azure Monitor still has, so 93 days
+  gives 92.
+- **Retries:** on HTTP 429 or a 5xx error it waits as long as `Retry-After` asks, up to 8
+  attempts in all.
+- **Failures:** a resource it can't read is skipped with a warning, and the script ends with exit
+  code 1.
+
 ### Invoke-BillingAuditDemo.ps1
 
 A six-step live demo:
@@ -935,6 +973,9 @@ tables keep their own retention, `tableRetentionInDays`.
 - [Azure Workbooks access control](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control): Workbook Reader and Workbook Contributor (*Live*)
 - [Create a new workbook](https://learn.microsoft.com/entra/identity/monitoring-health/howto-use-workbooks#create-a-new-workbook): Advanced Editor and Save As (*Live*)
 - [Resource Graph permissions](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph): results only for resources you can read (*Live*)
+- [Retention of metrics](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics): platform metrics kept 93 days, at most 30 days on one chart (*Live*, 2026-12-02)
+- [Metrics - List](https://learn.microsoft.com/rest/api/monitor/metrics/list): `top` "Defaults to 10", `interval` `P1D`, up to 20 metrics per request (*Live*, 2026-12-02)
+- [Supported metrics for Microsoft.CognitiveServices/accounts](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-metrics): the three cache metrics "apply to Anthropic model deployments" and carry `ContextLength` (*Live*, page updated 2026-10-27)
 - *Live test*, 2026-10-25, in a test subscription in East US 2:
   - **Manual import:** gallery template pasted into the Advanced Editor, then **Apply**. With
     the subscription and the Foundry logs workspace selected, it gave the same tiles as the

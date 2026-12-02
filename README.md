@@ -16,6 +16,7 @@ users what they are consuming and what it costs.
 | Measure token **totals and cost** across publishers, price tokens from the Retail Prices API, and parse each publisher's usage block | **This README** and its two scripts |
 | Meter **each request** behind your own gateway: record `apim-request-id`, join it to Foundry's diagnostic logs, and total usage by user, model, project, resource, region or subscription | **[Request-level metering guide](docs/request-level-metering.md)**: step-by-step setup with tested commands and queries, a demo script and access control |
 | **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then the **[implementation guide](docs/billing-audit-implementation-guide.md)** to deploy its workbook and scripts |
+| **Keep daily token counts** past Azure Monitor's 93 days, per Foundry resource, deployment and model, including Claude's cache reads and writes | **[Export the token metrics](#export-the-token-metrics-before-they-expire)** with [`Export-FoundryTokenMetrics.ps1`](billing-audit/Export-FoundryTokenMetrics.ps1). Read-only; run it before the oldest days drop off |
 | See where a model call and an **agent** call show up, step by step in the portal and by command | **[Demo walkthrough](docs/demo-walkthrough.md)** |
 | Decide between Foundry's built-in **AI Gateway** and your own gateway, by user, request, project, subscription and other levels | **[AI Gateway comparison](docs/ai-gateway-comparison.md)** |
 
@@ -388,6 +389,46 @@ Monitor's token metrics need no correction; divide by `ModelRequests` with care.
   as a portal convenience.
 - The cache hit-rate metric is **`AzureOpenAIContextTokensCacheMatchRate`** (Percent / Average).
   `ProvisionedConsumedTokens` is not available on a non-PTU account.
+
+### Export the token metrics before they expire
+
+Azure Monitor keeps platform metrics for **93 days**, and a portal chart shows at most 30 days at
+a time ([Learn](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics)).
+The two built-in ways to keep them longer lose the per-deployment split:
+
+- A diagnostic setting exports metrics "aggregated across dimension values"
+  ([Learn](https://learn.microsoft.com/azure/azure-monitor/data-collection/diagnostic-settings#metrics-limitations)).
+- Platform Metrics Export through a data collection rule doesn't list
+  `Microsoft.CognitiveServices/accounts` among its supported resources
+  ([Learn](https://learn.microsoft.com/azure/azure-monitor/data-collection/metrics-export-reference), checked 2026-12-02).
+
+Learn's workaround is to read the metrics with the Metrics REST API and load them into Log
+Analytics with the Logs Ingestion API (same section). [`billing-audit/Export-FoundryTokenMetrics.ps1`](billing-audit/Export-FoundryTokenMetrics.ps1)
+does the first half and writes a CSV, one row per UTC day, Foundry resource, deployment, model
+and metric:
+
+```powershell
+# Every Foundry resource in a subscription, every whole UTC day Azure Monitor still has
+./billing-audit/Export-FoundryTokenMetrics.ps1 -SubscriptionId <subscription-id>
+
+# One Foundry resource, the last 7 days
+./billing-audit/Export-FoundryTokenMetrics.ps1 -FoundryResourceId <resource-id> -Days 7
+```
+
+It reads `InputTokens`, `OutputTokens` and the three Anthropic cache metrics,
+`cacheReadInputTokens`, `ephemeral5mInputTokens` and `ephemeral1hInputTokens`
+([Learn](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-metrics)).
+It then prints each deployment's totals, the deployments with no tokens and the days with none.
+It changes nothing: Reader or Monitoring Reader on the resources is enough. Parameters and
+columns: [script reference](docs/billing-audit-implementation-guide.md#export-foundrytokenmetricsps1).
+
+- **Observed, not documented (2026-12-02):** a request that starts before the 93-day edge has
+  its start moved to the edge, for example to 20:58 UTC, and **every daily bucket in that
+  request moves with it**. The script starts at the oldest whole UTC day, so 93 days gives 92,
+  and asks again from midnight if Azure Monitor trims a window anyway.
+- **Verified 2026-12-02** in a test tenant and a non-production tenant: for every resource, day
+  and metric, the CSV rows added up exactly to an unsplit query of the same metric (1,858 totals
+  across 9 resources), so the split loses nothing.
 
 ### Useful metrics beyond the obvious three
 
@@ -914,7 +955,7 @@ The documents are in [`docs/`](docs) and listed in the table at the top. The cod
 | [`Build-FoundryPriceTable.ps1`](Build-FoundryPriceTable.ps1) | The cached price table, dot-sourced by the telemetry script. Functions below |
 | [`Invoke-ProviderMeteringDemo.ps1`](Invoke-ProviderMeteringDemo.ps1) | Re-runs this README's provider findings against your own Foundry resource and marks each one PASS or DIFFERS |
 | [`docs/Invoke-RequestMeteringDemo.ps1`](docs/Invoke-RequestMeteringDemo.ps1) | Runs Steps 4 to 6 of the request-level guide as a live demo |
-| [`billing-audit/`](billing-audit) | The billing audit: Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-implementation-guide.md#script-reference)) |
+| [`billing-audit/`](billing-audit) | The billing audit: Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-implementation-guide.md#script-reference)). Also the standalone [token-metrics export](#export-the-token-metrics-before-they-expire) |
 | [`docs/images/`](docs/images) | The request-level guide's flow diagram, as PNG, SVG and draw.io source |
 
 **`Get-FoundryUsageTelemetry.ps1`** — the telemetry tiers:
