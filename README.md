@@ -270,7 +270,8 @@ tier can succeed at the standard rate without any error. Note that `grok-4.3` **
 
 ## Claude bills in Claude Consumption Units (CCU)
 
-Claude in Foundry bills in **Claude Consumption Units (CCU)** at a fixed $0.01 each. Tokens are
+Claude in Foundry bills in **Claude Consumption Units (CCU)** at a fixed $0.01 each
+([Claude in Microsoft Foundry pricing](https://platform.claude.com/docs/en/about-claude/pricing#claude-in-microsoft-foundry-pricing)). Tokens are
 converted to CCU at Anthropic's list rates, and a negotiated discount (an Azure Marketplace private
 offer) is applied in that conversion, so the invoice shows it **only as fewer CCU**, never as a
 discount line ([How tokens become CCU](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#how-tokens-become-ccu)).
@@ -300,11 +301,11 @@ What that means for a metering system:
 1. **Anthropic has no Retail Prices meter.** Its absence is correct, not a coverage gap.
    `Get-TokenPrice` returns `BilledOutsideRetailAPI` for Anthropic, and `Get-NearRealTimeCost` tags
    those rows `BillingModel = Marketplace`.
-2. **Expected cost comes from Anthropic's price list.** Expected CCU = tokens × list rate ÷ $0.01,
-   × 1.1 on US Data Zone Standard for Claude 4.6 and later ([Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing),
-   checked 2026-12-03).
+2. **Expected cost comes from Anthropic's price list.** Expected CCU = tokens ÷ 1,000,000 × list
+   rate (USD per million tokens) ÷ $0.01, × 1.1 on US Data Zone Standard for Claude 4.6 and later
+   ([Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), checked 2026-12-03).
 3. **Token counts are exact.** Azure Monitor and the inline `usage` block both report Claude tokens
-   precisely, so billed CCU ÷ expected CCU gives the discount the bill implies.
+   precisely, so 1 − billed CCU ÷ expected CCU gives the discount the bill implies.
 
 The [Claude (CCU) audit](docs/claude-ccu-audit.md) does this every day: the billing audit's
 workbook has a **Claude (CCU)** tab, and an optional Azure Monitor dashboard with Grafana shows the
@@ -1092,7 +1093,7 @@ list meters (`V4.1 Flash Input Glbl 1M Tokens`, $0.30 per 1M). Handle a null pri
 and re-run `Get-UnpricedModels` when the catalog changes.
 
 Anthropic has no family in this API at all; see
-[Anthropic bills through Azure Marketplace](#anthropic-bills-through-azure-marketplace).
+[Claude bills in Claude Consumption Units (CCU)](#claude-bills-in-claude-consumption-units-ccu).
 
 ---
 
@@ -1153,8 +1154,8 @@ way puts half your data in the year 1601.
  anonymous      TOKEN TOTALS       RequestUsage     log               THE INVOICE
  cache daily    ~1 min · 1-min     p50 5 s          p50 120 s         > 5 h, throttled
  list prices    ALL publishers     PER REQUEST      PER REQUEST       daily grain
- no Anthropic * one schema         OpenAI ONLY *    all publishers    Anthropic = SaaS,
-                no tenant dim      OFF BY DEFAULT   2 rows/request    off-account *
+ no Anthropic * one schema         OpenAI ONLY *    all publishers    Claude CCU on the
+                no tenant dim      OFF BY DEFAULT   2 rows/request    Foundry resource *
                 Claude Responses   cache split      no cache split
                 API: 2 requests *  join: apim-request-id
     │               │                   │                 │                 │
@@ -1174,7 +1175,7 @@ fails *open* — HTTP 200 with wrong or missing numbers — except the four that
 | Anthropic streaming | `stream_options` rejected; usage streams unconditionally and **twice** | HTTP 400, or the partial `message_start` count |
 | Anthropic fields | `input_tokens` / `output_tokens`, no `total_tokens` | Silent **0** — Claude billed as free |
 | Anthropic cache | `input_tokens` **excludes** cache; the real volume is in four separate metrics | Under-bill by **100×+** on a cache-heavy workload |
-| Anthropic cost | SaaS/CCU via Marketplace, off the Foundry account entirely | A null that looks like a coverage gap, and an account query that shows no Claude spend |
+| Anthropic cost | In CCU on the Foundry resource, with model and usage-type tags; older days on Marketplace SaaS resources, off the account ([details](#claude-bills-in-claude-consumption-units-ccu)) | For older days, a null that looks like a coverage gap, and an account query that shows no Claude spend |
 | Anthropic + Responses API | A second token row in `RequestResponse` under an internal caller, and two `ModelRequests`; Monitor's token metrics count it once | Request-log sums overcount — **+92.8%** on one deployment-day |
 | xAI reasoning | `reasoning_tokens` excluded from `completion_tokens`, included in `total_tokens`, and **not billed** | Under-report the work, or **19× over-bill** if you use `Total − In` |
 | OpenAI o/5/6 | `max_tokens` rejected, needs `max_completion_tokens` | HTTP 400 on every reasoning model |
@@ -1259,7 +1260,7 @@ gap between gateway and Monitor is a bypass or a parsing defect.
 - [ ] Never record zero tokens from a missing usage block — mark the window unknown
 - [ ] Run Cost Management **once nightly**, with 429 backoff, and alert on drift. The
       [billing audit](docs/billing-audit.md) does this in an Azure Monitor workbook
-- [ ] Remember Claude spend is **not on the account** — query Marketplace SaaS resources
+- [ ] Remember Claude bills in CCU: on the Foundry resource now, on Marketplace SaaS resources for older days ([details](#claude-bills-in-claude-consumption-units-ccu))
 - [ ] Capture `ServiceTierRequest` vs `ServiceTierResponse` to detect silent tier downgrades
 
 ## Requirements

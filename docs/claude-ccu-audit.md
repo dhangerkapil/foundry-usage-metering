@@ -19,7 +19,8 @@ This page explains the method, the data flow and what each result means. To set 
 Claude in Foundry bills in **CCU at a fixed $0.01 each**. Tokens are converted to CCU at
 Anthropic's list rates, and a negotiated discount (an Azure Marketplace private offer) is applied in
 that conversion, so it shows up **only as fewer CCU**
-([How tokens become CCU](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#how-tokens-become-ccu)).
+([How tokens become CCU](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#how-tokens-become-ccu),
+[Claude in Microsoft Foundry pricing](https://platform.claude.com/docs/en/about-claude/pricing#claude-in-microsoft-foundry-pricing)).
 Cost Management shows Claude charges at the prices you pay, private-offer pricing included, with
 model and usage-type breakdowns on the Foundry resource
 ([Analyze Claude costs](https://learn.microsoft.com/azure/foundry/how-to/analyze-costs-cost-management#analyze-claude-costs),
@@ -45,9 +46,11 @@ For each UTC day, model, token type and deployment:
 1. **Expected CCU at list** = tokens × list rate per million ÷ 1,000,000 ÷ $0.01.
    - Cache writes cost 1.25 × the input rate (5-minute) or 2 × (1-hour); cache reads use the
      model's listed cache-read rate ([Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing)).
-   - **US Data Zone Standard** deployments of Claude 4.6 and later cost 1.1 × list
-     ([Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), checked 2026-12-03).
-     For earlier models the multiplier isn't stated, so those rows are checked at 1.0x and at 1.1x.
+   - **US Data Zone Standard** deployments of Claude 4.6 and later cost 1.1 × list; earlier models
+     always use standard pricing
+     ([Data residency pricing](https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing),
+     checked 2026-12-03). The rates table carries each model's multiplier; a model whose multiplier
+     is left empty is checked at both 1.0x and 1.1x.
 2. **Effective discount** = 1 − Σ billed CCU ÷ Σ expected CCU at list, over the days compared.
    Sums, never an average of daily discounts, so a busy day weighs more than a quiet one.
 3. **Difference** = effective discount − contracted discount, in percentage points. With no
@@ -56,8 +59,10 @@ For each UTC day, model, token type and deployment:
 4. **Status**: within the **tolerance** (default 2 points) the row is *List price (no discount)* or
    *Discount as contracted*; outside it, *Discount differs*, *Billed above list (investigate)* or
    *Billed below list (investigate)*. A day whose gap of at least 0.01 CCU is offset at least 80% by
-   the opposite gap on the adjacent day is a **timing shift**, not a discrepancy: usage near
-   midnight UTC sometimes lands on the next day's bill.
+   the opposite gap on the adjacent day is flagged as a **possible timing shift**. Usage near
+   midnight UTC landing on the next day's bill is one cause we have seen (observed, not documented),
+   but the flag doesn't prove the cause, and up to 20% of the gap can remain: gaps of +10 and −8 CCU
+   qualify and leave +2 CCU. The period row keeps that residual, so review it like any other gap.
 
 ### Worked example (synthetic)
 
@@ -80,22 +85,38 @@ status **Discount differs**: 66 CCU more than the contract implies.
 
 ![Which rows are compared, and what each status means](images/claude-ccu-status-flow.png)
 
-A row-day is **compared** only when it has tokens, billed CCU, a list rate and a known deployment
-type (or the same status at 1.0x and 1.1x). Everything else is shown, labelled and left out of the
-discount, never counted as zero:
+Three steps decide what counts, and they are separate:
+
+1. **Daily eligibility.** A row-day (model, token type, deployment type, deployment and UTC day) is
+   *eligible* when it has tokens, billed CCU and a list rate. When the deployment type is unknown,
+   its expected CCU is computed at both bounds, 1.0x and 1.1x. Days without tokens, billed CCU or a
+   rate are shown, labelled and left out, never counted as zero.
+2. **Daily status.** Each eligible day also gets its own status, shown in the daily table and the
+   status grid. With an unknown type, a day whose status differs at 1.0x and 1.1x reads *No
+   deployment type*.
+3. **Period status and the headline.** For each row, the eligible days are summed over the period,
+   and the row's status is decided on those sums, at both bounds when the type is unknown. The row
+   counts in the headline when that status is a compared one at both bounds. So a day that is
+   ambiguous on its own can still count inside a consistently classified period row. Synthetic
+   example: two days, each expected 100 to 110 CCU (type unknown), no contract, billed 100 and 200
+   CCU. Day one is at list at 1.0x but below list at 1.1x, so it reads *No deployment type*; over
+   both days, 300 billed against 200 to 220 expected is *Billed above list* at either bound, so the
+   period row is compared and includes both days.
 
 | Status | Meaning | What to do |
 |---|---|---|
 | **No rate** | No list rate for that model, or for that day in strict rate history | Add the model to the rates table, or accept the assumption (below) |
-| **No deployment type** | The deployment was deleted before the first copy recorded its type, and the status differs at 1.0x and 1.1x | Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types** |
+| **No deployment type** | The deployment was deleted before the first copy recorded its type, and the status differs at 1.0x and 1.1x (for the period row, on its sums) | Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types** |
 | **No billed CCU** / **Billed, no tokens** | One side is missing that day, often usage near midnight UTC | Check the adjacent day; persistent cases go to support |
 | **Not comparable** | Usage that isn't tokens (for example web search), or a bill without a deployment tag | Review in *Not comparable with token metrics* |
 | **Tokens match** / **Tokens differ** | Deployments on a per-model plan, billed per token, not CCU: compared on token quantity | Read the token difference, not a discount |
 | Days billed without a model | Older bills on Azure Marketplace resources, with no model or deployment tag | Compared per resource group, as totals |
 
 The **headline** (effective discount, difference and verdict) is assessed only when **at least 95%
-of billed CCU** is compared. Below that it reads *Not assessed*, and **Compared** and **Not
-compared (CCU)** show how much was left out.
+of the billed CCU copied for the period** is in compared rows. Below that it reads *Not assessed*,
+and **Compared** and **Not compared (CCU)** show how much was left out. This is separate from
+**completeness**, which also checks that every day was copied: a period with days not yet copied
+can still be assessed on what was copied, while **Data readiness** reads *Incomplete*.
 
 ## Data flow
 
@@ -110,8 +131,10 @@ compared (CCU)** show how much was left out.
 3. It writes them through one data collection rule with the Logs Ingestion API
    ([overview](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview)) to
    three tables in the audit workspace, `FoundryTokenMetrics_CL`, `FoundryDeployments_CL` and
-   `FoundryClaudeBilledUsage_CL`, kept 400 days by default. Azure Monitor keeps the token metrics
-   for 93 days, so the copy is what makes a closed quarter auditable.
+   `FoundryClaudeBilledUsage_CL`, kept 400 days by default. Azure Monitor keeps platform metrics
+   for 93 days ([retention of metrics](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics)),
+   so the copy is what makes a closed quarter auditable. The copy reads the 92 whole UTC days
+   Azure Monitor still has; for a closed quarter, also set `-From` early enough for the bill.
 4. The workbook's **Claude (CCU)** tab and the dashboard query those tables with the same KQL.
 
 Every copy writes all days in its window again and marks each subscription-day with a coverage row,
@@ -140,7 +163,10 @@ Open **Azure Monitor > Workbooks > Foundry billing audit > Claude (CCU)**. From 
 The same audit as an Azure Monitor dashboard with Grafana, for teams that prefer Grafana or want a
 one-screen view.
 
-![The Claude (CCU) dashboard in Azure Monitor dashboards with Grafana, with values masked](images/claude-ccu-dashboard-overview.png)
+![The Claude (CCU) dashboard in Azure Monitor dashboards with Grafana: a real capture from a non-production tenant, billing values masked](images/claude-ccu-dashboard-overview.png)
+
+*A real capture from a non-production tenant, light theme, with billing values masked; the dates,
+statuses and chart shapes are real. The worked examples on this page are synthetic.*
 
 - **What it is:** a `Microsoft.Dashboard/dashboards` resource in your resource group. Dashboards
   with Grafana are generally available and have no cost for the Grafana experience; the queries are
@@ -157,8 +183,9 @@ one-screen view.
 - **Who can see it:** panels run as the person viewing them, with no service identity
   ([Copy to Managed Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-copy-to-managed-grafana)).
   Viewers need **Reader** on the dashboard and read access to the audit workspace, for example
-  **Log Analytics Reader**; editing needs **Contributor**
-  ([Use dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards)).
+  **Log Analytics Reader** or **Monitoring Reader**; editing needs **Contributor**
+  ([Use dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards),
+  [workspace access](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access)).
 - **Find it:** **Azure Monitor > Dashboards with Grafana**, tagged *Claude*, *CCU* and *Billing
   audit*. The gallery reads tags from the Azure tag `GrafanaDashboardTags`, which the template sets
   ([Use dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards)).
@@ -216,9 +243,9 @@ Documented:
 - **Foundry's own cost estimates don't reflect private-offer discounts**
   ([Claude billing](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing));
   the audit uses billed CCU from Cost Management.
-- Anthropic publishes **no effective dates** for its rates. By default earlier days use the rates
-  as read, and **Data readiness** says *Assumed*; **Rate history: No rate for earlier days** makes
-  those days *No rate* instead.
+- Claude pricing shows **no effective dates** for its rates, and the audit has no verified
+  historical dates. By default earlier days use the rates as read, and **Data readiness** says
+  *Assumed*; **Rate history: No rate for earlier days** makes those days *No rate* instead.
 
 Observed, not documented:
 
@@ -252,8 +279,9 @@ What it doesn't do:
 - **REJECTED: an average of daily discounts**, because it lets a quiet day outweigh a busy one; the
   audit divides sums.
 - **REJECTED: treating a missing rate, deployment type or bill as zero**, because a zero would show
-  as a large discount or overcharge; such rows are labelled and excluded, and the headline waits for
-  95% coverage.
+  as a large discount or overcharge; days without a rate or bill are labelled and excluded, a row
+  whose status differs at the 1.0x and 1.1x bounds is excluded (a consistent one counts), and the
+  headline waits until 95% of the copied billed CCU is compared.
 - **REJECTED: Azure Managed Grafana**, because Azure Monitor dashboards with Grafana runs the same
   panels with no instance, no extra identity and no Grafana cost.
 - **REJECTED: filling the dashboard's placeholders with a Bicep `replace()`**, because ARM limits a

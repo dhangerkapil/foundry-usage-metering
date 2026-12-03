@@ -477,7 +477,10 @@ The identity needs the roles from [Before you start](#2-check-the-permissions).
   deployment keeps its type.
 
 All three keep `historyRetentionInDays` (default 400), so a closed quarter stays auditable after
-Azure Monitor has dropped the metrics.
+Azure Monitor has dropped the metrics. The token metrics go back 92 whole days on every run, but
+the bill follows `-From` and `-To` (by default from the first day of last month): for a first
+copy that should cover a whole quarter, run it once with an earlier `-From`, and check coverage in
+the Claude (CCU) tab's status tiles.
 
 **When the script changes,** open the runbook, select **Edit** > **Edit in portal**, paste the
 new script, test it with **DryRun**, and publish it. The schedule and its values stay.
@@ -851,7 +854,7 @@ the identity by itself.
 | `-To` | | Yesterday (UTC) | Last UTC day to copy, included |
 | `-FoundryResourceId` | | Every Foundry resource | Resource IDs separated by commas. Only for inspection; see [the rules](#first-copy-from-your-computer). |
 | `-CostType` | | `ActualCost` | `ActualCost` or `AmortizedCost`. `AmortizedCost` spreads reservations over their term. |
-| `-MetricsDays` | | 93 | UTC days of token metrics to copy, ending yesterday, from 0 to 93. 0 skips the Claude (CCU) copy. |
+| `-MetricsDays` | | 93 | UTC days of token metrics to copy, ending yesterday, from 0 to 93. Azure Monitor keeps 93 days counted from now, so 93 copies the 92 whole days it still has. 0 skips the Claude (CCU) copy. |
 | `-SkipClaude` | | Off | Skip Claude's billed CCU, the token metrics and the deployments |
 | `-DryRun` | | Off | Read and summarize, write nothing |
 | `-OutFile` | | None | Also save the rows to this JSON file |
