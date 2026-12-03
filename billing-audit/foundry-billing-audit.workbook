@@ -4625,7 +4625,7 @@
                           "text": "{0}{1}"
                         }
                       ],
-                      "customColumnWidthSetting": "40ch"
+                      "customColumnWidthSetting": "31ch"
                     }
                   },
                   {
@@ -4640,7 +4640,7 @@
                       }
                     },
                     "formatOptions": {
-                      "customColumnWidthSetting": "12ch"
+                      "customColumnWidthSetting": "15ch"
                     }
                   },
                   {
@@ -4655,7 +4655,7 @@
                       }
                     },
                     "formatOptions": {
-                      "customColumnWidthSetting": "12ch"
+                      "customColumnWidthSetting": "15ch"
                     }
                   },
                   {
@@ -4670,7 +4670,7 @@
                       }
                     },
                     "formatOptions": {
-                      "customColumnWidthSetting": "11ch"
+                      "customColumnWidthSetting": "13ch"
                     }
                   },
                   {
@@ -4685,56 +4685,56 @@
                       }
                     },
                     "formatOptions": {
-                      "customColumnWidthSetting": "10ch"
+                      "customColumnWidthSetting": "14ch"
                     }
                   },
                   {
                     "columnMatch": "Resource",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "22ch"
+                      "customColumnWidthSetting": "18ch"
                     }
                   },
                   {
                     "columnMatch": "LogDays",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "8ch"
+                      "customColumnWidthSetting": "18ch"
                     }
                   },
                   {
                     "columnMatch": "LastLog",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "19ch"
+                      "customColumnWidthSetting": "25ch"
                     }
                   },
                   {
                     "columnMatch": "BilledDays",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "8ch"
+                      "customColumnWidthSetting": "20ch"
                     }
                   },
                   {
                     "columnMatch": "WindowDays",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "8ch"
+                      "customColumnWidthSetting": "19ch"
                     }
                   },
                   {
                     "columnMatch": "Currency",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "8ch"
+                      "customColumnWidthSetting": "12ch"
                     }
                   },
                   {
                     "columnMatch": "LastCopy",
                     "formatter": 0,
                     "formatOptions": {
-                      "customColumnWidthSetting": "19ch"
+                      "customColumnWidthSetting": "25ch"
                     }
                   }
                 ],
