@@ -396,7 +396,7 @@ if ($GrafanaDashboard) {
         if (-not $grafana.Contains($placeholder)) { throw "$grafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
     }
     $auditGrafana = (Get-Content -Path $auditGrafanaFile -Raw).Replace("`r`n", "`n")
-    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_RESOURCES__', '__LOGS_WORKSPACES__') {
+    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_SUBSCRIPTIONS__', '__LOGS_WORKSPACES__') {
         if (-not $auditGrafana.Contains($placeholder)) { throw "$auditGrafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
     }
     $provider = Invoke-AzJson @('provider', 'show', '--subscription', $SubscriptionId, '--namespace', 'Microsoft.Dashboard')
@@ -492,13 +492,14 @@ $grafanaId = ''; $auditGrafanaId = ''
 if ($GrafanaDashboard) {
     $workbookUrl = if ($o.workbookResourceId.value) { "https://portal.azure.com/#resource$($o.workbookResourceId.value)/workbook" } else { '' }
     $dashboardUrl = { param($Name) "https://portal.azure.com/#@$tenantId/resource/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroup/providers/Microsoft.Dashboard/dashboards/$Name/monitorDashboard" }
-    # Custom variable options, "text : value" separated by commas: the workbook's default Foundry resources and logs workspaces.
-    $foundryOptions = ($accounts | Sort-Object { $_.name } | ForEach-Object { "$($_.name) : $($_.id)" }) -join ','
+    # The Foundry resources list reads Azure Resource Graph in the subscriptions searched here, as the workbook does; the logs
+    # workspaces are a custom variable ("text : value" separated by commas), the workbook's default.
+    $subscriptionList = ($foundrySubs | ForEach-Object { "`"$_`"" }) -join ','
     $logsOptions = ($logsWorkspaces | ForEach-Object { "$($_.Split('/')[-1]) : workspace('$_').AzureDiagnostics" }) -join ','
     $dashboards = @(
         [ordered]@{ Name = $GrafanaAuditDashboardName; Tags = 'Azure OpenAI,Tokens,Billing audit'
             Definition = $auditGrafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl).
-                Replace('__CLAUDE_DASHBOARD_URL__', (& $dashboardUrl $GrafanaDashboardName)).Replace('__FOUNDRY_RESOURCES__', $foundryOptions).Replace('__LOGS_WORKSPACES__', $logsOptions) },
+                Replace('__CLAUDE_DASHBOARD_URL__', (& $dashboardUrl $GrafanaDashboardName)).Replace('"__FOUNDRY_SUBSCRIPTIONS__"', $subscriptionList).Replace('__LOGS_WORKSPACES__', $logsOptions) },
         [ordered]@{ Name = $GrafanaDashboardName; Tags = 'Claude,CCU,Billing audit'
             Definition = $grafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl).
                 Replace('__AUDIT_DASHBOARD_URL__', (& $dashboardUrl $GrafanaAuditDashboardName)) })
