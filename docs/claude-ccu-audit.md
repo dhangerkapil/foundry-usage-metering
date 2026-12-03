@@ -62,7 +62,9 @@ For each UTC day, model, token type and deployment:
    the opposite gap on the adjacent day is flagged as a **possible timing shift**. Usage near
    midnight UTC landing on the next day's bill is one cause we have seen (observed, not documented),
    but the flag doesn't prove the cause, and up to 20% of the gap can remain: gaps of +10 and −8 CCU
-   qualify and leave +2 CCU. The period row keeps that residual, so review it like any other gap.
+   qualify and leave +2 CCU. The flag never nets gaps out: on compared days the period row sums both
+   days, so the +2 CCU stays in the comparison; a day with only tokens or only a bill stays excluded
+   even when flagged, and its billed CCU counts as not compared.
 
 ### Worked example (synthetic)
 

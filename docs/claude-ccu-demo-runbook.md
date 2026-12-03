@@ -122,7 +122,7 @@ recording without permission: for the contract steps, use a hypothetical discoun
 - **Say:** "Here is the day it happened, with the tokens, the list rate, the multiplier, expected and
   billed CCU. When a gap is mostly offset by the opposite gap on the next day, the audit flags a
   possible timing shift: we have seen usage near midnight UTC land on the next day's bill, but the
-  flag doesn't prove the cause, and what's left over stays in the comparison. Anything else is
+  flag doesn't prove the cause, and it doesn't change what is compared. Anything else is
   something to raise with support, with exactly these rows."
 - **Behind the scenes:** expected CCU = tokens × rate ÷ 10,000, × 1.1 for US Data Zone Standard on
   Claude 4.6 and later; effective discount = 1 − sum of billed ÷ sum of expected over the compared

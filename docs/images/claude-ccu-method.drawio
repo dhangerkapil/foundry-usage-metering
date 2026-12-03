@@ -27,7 +27,7 @@
         <mxCell id="op2" value="×" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
           <mxGeometry x="710" y="166" width="36" height="36" as="geometry"/>
         </mxCell>
-        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x&lt;br&gt;for Claude 4.6 and later models.&lt;br&gt;Earlier models: standard pricing (1.0x).&lt;br&gt;A multiplier left empty is compared&lt;br&gt;at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x&lt;br&gt;for Claude 4.6 and later models.&lt;br&gt;Earlier models: standard pricing (1.0x).&lt;br&gt;A model with no multiplier in the rates table&lt;br&gt;is compared at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
           <mxGeometry x="754" y="104" width="360" height="160" as="geometry"/>
         </mxCell>
         <mxCell id="op3" value="÷" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
@@ -72,13 +72,13 @@
         <mxCell id="lg-ok-t" value="OK" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
           <mxGeometry x="718" y="6" width="40" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="lg-inv" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=2;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+        <mxCell id="lg-inv" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FBF1E3;strokeColor=#B7791F;strokeWidth=2;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
           <mxGeometry x="773" y="10" width="22" height="16" as="geometry"/>
         </mxCell>
         <mxCell id="lg-inv-t" value="Investigate" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
           <mxGeometry x="801" y="6" width="90" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="lg-ts" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="oc">
+        <mxCell id="lg-ts" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EFEBF8;strokeColor=#8E72C8;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="oc">
           <mxGeometry x="904" y="10" width="22" height="16" as="geometry"/>
         </mxCell>
         <mxCell id="lg-ts-t" value="Possible timing shift" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
@@ -90,13 +90,13 @@
         <mxCell id="o2" value="&lt;b&gt;Discount as contracted&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
           <mxGeometry x="213" y="40" width="185" height="124" as="geometry"/>
         </mxCell>
-        <mxCell id="o5" value="&lt;b&gt;Timing shift (offset date)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;when an out-of-tolerance gap&lt;br&gt;of at least 0.01 CCU is offset&lt;br&gt;at least 80% by the opposite&lt;br&gt;gap on the adjacent day&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="oc">
+        <mxCell id="o5" value="&lt;b&gt;Timing shift (offset date)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;when an out-of-tolerance gap&lt;br&gt;of at least 0.01 CCU is offset&lt;br&gt;at least 80% by the opposite&lt;br&gt;gap on the adjacent day&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EFEBF8;strokeColor=#8E72C8;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="oc">
           <mxGeometry x="410" y="40" width="250" height="124" as="geometry"/>
         </mxCell>
-        <mxCell id="o3" value="&lt;b&gt;Discount differs&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=3;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+        <mxCell id="o3" value="&lt;b&gt;Discount differs&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FBF1E3;strokeColor=#B7791F;strokeWidth=3;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
           <mxGeometry x="672" y="40" width="185" height="124" as="geometry"/>
         </mxCell>
-        <mxCell id="o4" value="&lt;b&gt;Billed above list / below list (investigate)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=3;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+        <mxCell id="o4" value="&lt;b&gt;Billed above list / below list (investigate)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FBF1E3;strokeColor=#B7791F;strokeWidth=3;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
           <mxGeometry x="869" y="40" width="185" height="124" as="geometry"/>
         </mxCell>
         <mxCell id="e-HO" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#3E6A9E;strokeWidth=2;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="Hx" target="oc">
