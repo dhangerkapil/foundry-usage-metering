@@ -15,8 +15,9 @@ users what they are consuming and what it costs.
 |---|---|
 | Measure token **totals and cost** across publishers, price tokens from the Retail Prices API, and parse each publisher's usage block | **This README** and its two scripts |
 | Meter **each request** behind your own gateway: record `apim-request-id`, join it to Foundry's diagnostic logs, and total usage by user, model, project, resource, region or subscription | **[Request-level metering guide](docs/request-level-metering.md)**: step-by-step setup with tested commands and queries, a demo script and access control |
-| **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then the **[implementation guide](docs/billing-audit-implementation-guide.md)** to deploy its workbook and scripts |
-| Check that **Claude's bill carries your negotiated discount**: billed CCU against the same tokens at Anthropic's list rates, per model, token type and UTC day, in the workbook or an Azure Monitor dashboard with Grafana | **[Claude (CCU) audit](docs/claude-ccu-audit.md)**, then the **[Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md)** to present it |
+| **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then the **[implementation guide](docs/billing-audit-implementation-guide.md)** to deploy its workbook, dashboards and scripts |
+| See and present the **full audit**: Azure OpenAI and other models billed in tokens, then Claude billed in CCU, in the **Foundry billing audit** workbook or in two linked Azure Monitor dashboards with Grafana | **[Billing audit](docs/billing-audit.md#read-it-in-the-workbook-or-in-grafana)** for where each view is in the workbook and in Grafana, then the **[billing audit demo runbook](docs/billing-audit-demo-runbook.md)**: 15 steps, 45 minutes |
+| Check that **Claude's bill carries your negotiated discount**: billed CCU against the same tokens at Anthropic's list rates, per model, token type and UTC day, in the workbook or an Azure Monitor dashboard with Grafana | **[Claude (CCU) audit](docs/claude-ccu-audit.md)**, then the **[Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md)** to present it on its own |
 | **Keep daily token counts** past Azure Monitor's 93 days, per Foundry resource, deployment and model, including Claude's cache reads and writes | **[Export the token metrics](#export-the-token-metrics-before-they-expire)** with [`Export-FoundryTokenMetrics.ps1`](billing-audit/Export-FoundryTokenMetrics.ps1). Read-only; run it before the oldest days drop off |
 | See where a model call and an **agent** call show up, step by step in the portal and by command | **[Demo walkthrough](docs/demo-walkthrough.md)** |
 | Decide between Foundry's built-in **AI Gateway** and your own gateway, by user, request, project, subscription and other levels | **[AI Gateway comparison](docs/ai-gateway-comparison.md)** |
@@ -307,9 +308,13 @@ What that means for a metering system:
 3. **Token counts are exact.** Azure Monitor and the inline `usage` block both report Claude tokens
    precisely, so 1 − billed CCU ÷ expected CCU gives the discount the bill implies.
 
-The [Claude (CCU) audit](docs/claude-ccu-audit.md) does this every day: the billing audit's
-workbook has a **Claude (CCU)** tab, and an optional Azure Monitor dashboard with Grafana shows the
-same numbers. To present it, follow the [Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md).
+The [Claude (CCU) audit](docs/claude-ccu-audit.md) does this every day, as the Claude part of the
+[billing audit](docs/billing-audit.md): its workbook has a **Claude (CCU)** tab, and the optional
+**Claude (CCU) billing audit** dashboard in Azure Monitor dashboards with Grafana shows the same
+numbers. That dashboard links to its companion for the models billed in tokens, **Foundry billing
+audit: Azure OpenAI and other models**. To present Claude on its own, follow the
+[Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md); it is also Part B of the
+[full billing audit demo](docs/billing-audit-demo-runbook.md).
 
 ---
 ## Azure Monitor
@@ -972,8 +977,8 @@ The documents are in [`docs/`](docs) and listed in the table at the top. The cod
 | [`Invoke-ProviderMeteringDemo.ps1`](Invoke-ProviderMeteringDemo.ps1) | Re-runs this README's provider findings against your own Foundry resource and marks each one PASS or DIFFERS |
 | [`docs/Invoke-RequestMeteringDemo.ps1`](docs/Invoke-RequestMeteringDemo.ps1) | Runs Steps 4 to 6 of the request-level guide as a live demo |
 | [`billing-audit/`](billing-audit) | The billing audit: Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-implementation-guide.md#script-reference)). Also the standalone [token-metrics export](#export-the-token-metrics-before-they-expire) |
-| [`billing-audit/grafana/`](billing-audit/grafana) | The Claude (CCU) dashboard for Azure Monitor dashboards with Grafana, deployed by [`grafana-dashboard.bicep`](billing-audit/grafana-dashboard.bicep) ([how](docs/claude-ccu-audit.md#the-dashboard-with-grafana)) |
-| [`docs/images/`](docs/images) | The request-level guide's flow diagram, as PNG, SVG and draw.io source |
+| [`billing-audit/grafana/`](billing-audit/grafana) | The two dashboards for Azure Monitor dashboards with Grafana, each deployed by [`grafana-dashboard.bicep`](billing-audit/grafana-dashboard.bicep): `foundry-billing-audit-dashboard.json`, the audit of Azure OpenAI and other models billed in tokens ([how](docs/billing-audit-implementation-guide.md#the-same-audit-in-azure-monitor-dashboards-with-grafana)), and `claude-ccu-dashboard.json`, the Claude (CCU) audit ([how](docs/claude-ccu-audit.md#the-dashboard-with-grafana)) |
+| [`docs/images/`](docs/images) | The guides' diagrams, as PNG with SVG and draw.io sources, and masked screenshots of the workbook and the dashboards |
 
 **`Get-FoundryUsageTelemetry.ps1`** — the telemetry tiers:
 

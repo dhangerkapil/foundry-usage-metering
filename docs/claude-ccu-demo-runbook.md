@@ -1,5 +1,10 @@
 # Demo runbook: the Claude (CCU) audit
 
+> **Part B of the full demo.** This is the Claude module of the
+> [Foundry billing audit demo runbook](billing-audit-demo-runbook.md), where a shorter version of
+> its steps runs as Part B, steps 10 to 15. Use this runbook on its own for a Claude-only session,
+> or for the detail behind those steps.
+
 A timed, click-by-click script for showing a customer how the
 [Claude (CCU) audit](claude-ccu-audit.md) answers *"are we getting our contracted Claude discount?"*.
 It follows the demo flow below: **about 40 minutes, or 30 without the dashboard (steps 8 to 13)**.
@@ -167,6 +172,9 @@ Pick two or three:
 
 ![The dashboard: a real capture from a non-production tenant, billing values masked](images/claude-ccu-dashboard-overview.png)
 
+*Captured before the links bar gained its link to the dashboard for Azure OpenAI and other models:
+the live dashboard shows that link first, then the workbook link.*
+
 ### 9. Data readiness (1 min)
 
 - **Point at:** the top strip: coverage of both copies, the last copy, *Rates for earlier days:
@@ -222,6 +230,8 @@ Pick two or three:
 | No live data available | A new environment, or no Claude usage | Show the empty state: *Nothing billed*, *Not assessed*, and the worked example |
 
 ![The empty state in an environment with no Claude usage](images/claude-ccu-dashboard-empty.png)
+
+*Captured before the links bar gained its link to the dashboard for Azure OpenAI and other models.*
 
 ## After the demo
 

@@ -9,6 +9,8 @@ When you finish, you'll have:
   one for your gateway's record of each request.
 - **A data collection rule** that accepts rows for both tables.
 - **The Foundry billing audit workbook** in Azure Monitor.
+- **Two dashboards in Azure Monitor dashboards with Grafana**, if you want them: the audit of
+  Azure OpenAI and other models billed in tokens, and the Claude (CCU) audit.
 - **A daily copy** of billed usage, run by Azure Automation.
 - **Your gateway's records**, sent after each call. This part is optional.
 
@@ -21,6 +23,7 @@ apply, and billing data arrives a day late.
 - [Part 3: Copy billed usage from Cost Management](#part-3-copy-billed-usage-from-cost-management)
 - [Part 4: Send your gateway's records](#part-4-send-your-gateways-records)
 - [Part 5: Use the workbook](#part-5-use-the-workbook)
+  - [The same audit in Azure Monitor dashboards with Grafana](#the-same-audit-in-azure-monitor-dashboards-with-grafana)
 - [Part 6: Audit a closed month](#part-6-audit-a-closed-month)
 - [Script reference](#script-reference)
 - [Troubleshooting](#troubleshooting)
@@ -53,15 +56,20 @@ Get-Help ./billing-audit/Copy-FoundryBilledUsage.ps1 -Full
 | The person who deploys | **Owner**, or **Contributor** plus **User Access Administrator** | The audit resource group | Creating the resources, and the role on the data collection rule |
 | The person who deploys | **Reader** | The Foundry resources, in every subscription you audit | Finding the resources and the workspaces that receive their logs |
 | The person who deploys | **Log Analytics Contributor**, or Contributor | An existing workspace in another resource group or subscription, if you use one | Adding the tables to it |
+| The person who deploys, with `-GrafanaDashboard` | Permission to register resource providers, for example **Contributor** | The audit subscription, only if the `Microsoft.Dashboard` resource provider isn't registered there yet | The script registers it before it deploys the dashboards |
 | The copy job (you, then the Automation identity) | **Cost Management Reader** | Each subscription with Foundry resources, or a management group above them | Reading billed usage |
 | The copy job | **Monitoring Metrics Publisher** | The data collection rule | Writing rows |
 | The copy job | **Monitoring Reader** | Each Foundry resource | Reading the token metrics and the deployments for the [Claude (CCU) tab](claude-ccu-audit.md). The deploy script's `-CopyIdentityObjectId` assigns it |
 | Your gateway | **Monitoring Metrics Publisher** | The data collection rule | Writing gateway records |
-| People who use the workbook | **Log Analytics Reader** | The audit workspace and every Foundry logs workspace | Running the queries |
+| People who use the workbook | **Log Analytics Reader** | The audit workspace and every Foundry logs workspace | Running the queries. The Claude (CCU) tab reads only the audit workspace |
 | People who use the workbook | **Workbook Reader**, or **Reader** | The workbook | Opening it |
 | People who use the workbook | **Reader** | The Foundry resources | The resource lists in the workbook show only resources you can read ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
 | Anyone who saves a copy of the workbook | **Workbook Contributor** | The target resource group | Saving ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control)) |
-| People who use the dashboard with Grafana (optional) | **Reader** on the dashboard, and **Log Analytics Reader** on the audit workspace | The dashboard; the audit workspace | Opening it; its panels run as the viewer ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards)) |
+| People who use the dashboard **Foundry billing audit: Azure OpenAI and other models** (optional) | **Reader** | The dashboard resource | Opening it ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)) |
+| People who use that dashboard | [**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required) (or **Monitoring Reader**, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) | The audit workspace and every Foundry logs workspace | Running its panels. They run as the viewer and read `AzureDiagnostics` across the logs workspaces, which needs read permission on each |
+| People who use that dashboard | **Reader**, or other read access | The Foundry resources, or a scope above them | Its **Foundry resources** list queries Azure Resource Graph as the viewer, which returns only resources the viewer can read, without saying when the list is partial. Workspace access alone doesn't list them ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
+| People who use the dashboard **Claude (CCU) billing audit** (optional) | **Reader** on the dashboard, and [**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac) (or **Monitoring Reader**, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) on the audit workspace | The dashboard; the audit workspace | Opening it and running its panels, which run as the viewer and read only its tables in the audit workspace |
+| Anyone who edits a dashboard | **Contributor** | The dashboard | Saving a change, for example to a variable ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)) |
 
 ### 3. Make sure Foundry's logs are flowing
 
@@ -156,24 +164,30 @@ workbook reads them with cross-workspace queries, and Cost Management has no reg
    - **Upload role:** gives your signed-in identity, user or service principal, Monitoring
      Metrics Publisher on the rule.
 
+   With `-GrafanaDashboard`, it then deploys the two dashboards to Azure Monitor dashboards with
+   Grafana ([how to use them](#the-same-audit-in-azure-monitor-dashboards-with-grafana)).
+
 4. Read the output. It ends with a list like this:
 
    ```text
-   SubscriptionId                : <audit-subscription-id>
-   ResourceGroup                 : rg-foundry-billing-audit
-   Location                      : westeurope
-   AuditWorkspaceResourceId      : /subscriptions/.../workspaces/law-foundry-billing-audit
-   AuditWorkspaceId              : <workspace-guid>
-   LogsWorkspaceResourceId       : {/subscriptions/.../workspaces/<logs-workspace-1>, /subscriptions/.../workspaces/<logs-workspace-2>}
-   FoundryResources              : 10
-   FoundrySubscriptions          : <subscription-id-1>,<subscription-id-2>
-   DataCollectionRuleImmutableId : dcr-<32 characters>
-   LogsIngestionEndpoint         : https://dcr-foundry-billing-audit-xxxx-westeurope.logs.z1.ingest.monitor.azure.com
-   WorkbookResourceId            : /subscriptions/.../workbooks/<guid>
+   SubscriptionId                  : <audit-subscription-id>
+   ResourceGroup                   : rg-foundry-billing-audit
+   Location                        : westeurope
+   AuditWorkspaceResourceId        : /subscriptions/.../workspaces/law-foundry-billing-audit
+   AuditWorkspaceId                : <workspace-guid>
+   LogsWorkspaceResourceId         : {/subscriptions/.../workspaces/<logs-workspace-1>, /subscriptions/.../workspaces/<logs-workspace-2>}
+   FoundryResources                : 10
+   FoundrySubscriptions            : <subscription-id-1>,<subscription-id-2>
+   DataCollectionRuleImmutableId   : dcr-<32 characters>
+   LogsIngestionEndpoint           : https://dcr-foundry-billing-audit-xxxx-westeurope.logs.z1.ingest.monitor.azure.com
+   WorkbookResourceId              : /subscriptions/.../workbooks/<guid>
+   GrafanaAuditDashboardResourceId : /subscriptions/.../dashboards/foundry-billing-audit
+   GrafanaDashboardResourceId      : /subscriptions/.../dashboards/claude-ccu-billing-audit
    ```
 
    Just above it are the exact copy command for Part 3, with every Foundry subscription, and a
-   link to the workbook.
+   link to the workbook. With `-GrafanaDashboard`, there's also a link to each dashboard; without
+   it, the two dashboard IDs are empty.
 
 5. **Save `DataCollectionRuleImmutableId`, `LogsIngestionEndpoint` and `FoundrySubscriptions`.**
    The copy job and your gateway need them.
@@ -216,9 +230,16 @@ workbook reads them with cross-workspace queries, and Cost Management has no reg
 ./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId <audit-subscription-id> -ResourceGroup <rg> -SkipWorkbook
 
 # Also give the Automation identity Monitoring Reader on each Foundry resource (for the Claude (CCU) tab),
-# and add the Claude (CCU) dashboard to Azure Monitor dashboards with Grafana
+# and add both dashboards to Azure Monitor dashboards with Grafana: foundry-billing-audit (Azure OpenAI and
+# other models) and claude-ccu-billing-audit (Claude). With -WhatIf, it also prints the subscriptions and
+# the filter that the first one's Foundry resources list would use.
 ./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId <audit-subscription-id> -ResourceGroup rg-foundry-billing-audit `
     -CopyIdentityObjectId <automation-identity-object-id> -GrafanaDashboard
+
+# A second audit in the same resource group: give the dashboards other names too (they must differ)
+./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId <audit-subscription-id> -ResourceGroup <rg> `
+    -FoundryLocation australiaeast -DataCollectionRuleName dcr-foundry-billing-audit-au -WorkbookDisplayName 'Foundry billing audit (Australia)' `
+    -GrafanaDashboard -GrafanaAuditDashboardName foundry-billing-audit-au -GrafanaDashboardName claude-ccu-billing-audit-au
 ```
 
 **An existing workspace is never changed.** The script adds the tables and nothing else, and
@@ -604,7 +625,13 @@ The workbook has seven tabs:
 | **How to read this** | The statuses and data sources, inside the workbook. |
 
 Work through them in the order of the steps below: check the data first, then the totals, then
-the days and the requests.
+the days and the requests. If you deployed the dashboards with Grafana, the same tabs, except
+Claude (CCU), are the rows of the request-level dashboard, and Claude (CCU) is a dashboard of its own:
+see [The same audit in Azure Monitor dashboards with Grafana](#the-same-audit-in-azure-monitor-dashboards-with-grafana).
+
+The screenshots in this part are masked real captures from a non-production tenant, with the audit
+window set to the last 30 days, and billing, token and request figures and identifiers blurred.
+Their dates, statuses, model and deployment names are real, and so are the counts left readable.
 
 ### Open it and set the parameters
 
@@ -618,7 +645,7 @@ the days and the requests.
    | **Audit workspace** | The workspace with `FoundryBilledUsage_CL` and `FoundryGatewayRequests_CL` | The deployed one |
    | **Foundry logs workspaces** | Every workspace that receives Foundry's diagnostic logs, for example one per region. A request logged in several is counted once. | Found by the deploy script |
    | **Foundry resources** | The Foundry resources to audit | All of them |
-   | **Audit window** | Whole UTC days to audit. Today and yesterday are always left out. | **Last 7 days** |
+   | **Audit window** | Whole UTC days to audit. Today and yesterday are always left out. | **Last 30 days** |
    | **Tolerance (%)** | The token difference that counts as a match | **1** |
    | **Ignore differences under** | A cost difference below this, in the billing currency, counts as a match | **0.01** |
    | **Round cached tokens** | **Yes** compares cached tokens in 128-token steps, the way they're billed | **Yes** |
@@ -634,7 +661,7 @@ one row per resource, and the **Check** column must say **OK**.
 
 | Check says | What it means | What to do |
 |---|---|---|
-| **OK** | Logs and billed data are present for the whole window | Nothing |
+| **OK** | Billed data is copied for every day of the window, and the resource has Foundry logs. It doesn't need a log on every day, and request-log requests can be management or list calls without tokens | Compare **Days with logs** with **Days in window**, and read **Last log**, for gaps in the logs |
 | *No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.* | No copy has run for the subscription | Run the copy ([Part 3](#part-3-copy-billed-usage-from-cost-management)) |
 | *Billed data copied for N of M days. Run the copy for the missing days.* | Some days in the window were never copied | Run the copy with `-From` and `-To` covering the missing days |
 | *Billed but no Foundry logs: check the diagnostic setting and the Foundry logs workspaces.* | Usage was billed, but none of the selected logs workspaces has its logs | Check the diagnostic setting, and add its workspace to **Foundry logs workspaces** |
@@ -643,14 +670,19 @@ one row per resource, and the **Check** column must say **OK**.
 The other columns show:
 
 - **Gateway records:** how many gateway records each resource has.
-- **Last log (UTC)** and **Last copy (UTC):** when each source last arrived.
+- **Last log** and **Last copy:** when each source last arrived. The workbook shows them in your Azure portal time zone; the dashboard with Grafana shows them in UTC as **Last log (UTC)** and **Last copy (UTC)**.
 
 The tab has two more grids:
 
-- **Fields in Foundry's usage log:** lists every field in the usage log. Any field marked **NEW**
-  is unknown to the workbook. It may be billed on its own meter, so check it before you trust the
-  totals.
-- **Copies of billed data from Cost Management:** lists every copy run, newest first.
+- **Fields in Foundry's usage log:** lists every field in the usage log, with **NEW** and
+  **Check** rows first. Any field marked **NEW** is unknown to the workbook. It may be billed on its
+  own meter, so check it before you trust the totals.
+- **Copies of billed data from Cost Management:** the 50 newest copies in the last 60 days, newest
+  first, for every subscription copied into the audit workspace, whatever the audit window.
+
+![The Data checks tab of the workbook: Sources per Foundry resource, Fields in Foundry's usage log, and Copies of billed data from Cost Management](images/billing-audit-workbook-data-checks.png)
+
+*The **Data checks** tab. Masked real capture from a non-production tenant.*
 
 ### Step 2: Read the Audit summary
 
@@ -664,6 +696,11 @@ The tiles:
 | **Within tolerance** | Rows that match, out of all rows |
 | **Investigate** | Rows to look into. The note counts rows with an explained status. |
 
+With no logged or billed tokens in the window for the selected resources, the tiles say *Nothing to
+audit* and *n/a* instead of zeros, the note under **Billed** still names the UTC days, and the
+summary asks for a longer or earlier window. Foundry resources in scope don't mean the window has
+usage.
+
 The grid, **Logged against billed, per deployment and token type**, has one row per Foundry
 resource, deployment and token type. The token types are **Input** (uncached input),
 **Cached input**, **Cache write**, **Output** and **Router fee**.
@@ -671,11 +708,15 @@ resource, deployment and token type. The token types are **Input** (uncached inp
 | Column | Meaning |
 |---|---|
 | **Logged tokens** and **Billed tokens** | Tokens in Foundry's logs, and on the bill |
-| **Diff %** | (logged − billed) ÷ billed |
-| **Rate per 1M** | The billed rate: billed cost ÷ billed tokens. Your discounts are already in it. |
-| **Logs, priced**, **Billed cost**, **Diff cost** | Both sides priced at the billed rate, and the difference |
+| **Diff %** | 100 × (logged − billed tokens) ÷ billed tokens |
+| **Rate per 1M** | The billed rate: billed cost ÷ billed tokens × 1,000,000, in the billing currency. Your discounts are already in it. |
+| **Logs, priced**, **Billed cost**, **Diff cost** | Both sides priced at the billed rate, and the difference: logs, priced − billed cost |
 | **Log source** | Which log was counted: the usage log for OpenAI models and model-router, the request log for other models |
 | **Meters** | The Cost Management meters behind the row |
+
+![The Audit summary tab of the workbook: the five tiles and the grid Logged against billed, per deployment and token type](images/billing-audit-workbook-summary.png)
+
+*The **Audit summary** tab. Masked real capture from a non-production tenant.*
 
 What to do for each status:
 
@@ -687,17 +728,33 @@ What to do for each status:
 | **Logged, not billed** | Often a model billed without a `deployment` tag. Look for it on **Not comparable**. |
 | **Billed, not logged** | Check that the diagnostic setting was on for the whole window. |
 | **Not billed (expected)** | Microsoft-Decision-1 output tokens, which aren't billed. No action. |
-| **Billed elsewhere** | Claude, billed in CCU or on Azure Marketplace. Audit it on the **Claude (CCU)** tab (Step 6). |
+| **Billed in CCU (Claude tab)** | Claude, billed in Claude Consumption Units, not tokens. Audit it on the **Claude (CCU)** tab (Step 6). |
 
-**Select a row** to show it day by day underneath, in **The selected row, by UTC day**.
+**Select a row** to show it day by day underneath, in **The selected row, by UTC day**. Its
+**All input, diff %** compares the day's total input (uncached, cached and cache write), which tells
+a changed input split apart from missing tokens.
+
+![The workbook's Audit summary tab with a row selected, and that row by UTC day underneath](images/billing-audit-workbook-selected-row.png)
+
+*A selected Cached input row, by UTC day. The row is within tolerance over the period, while some
+of its days read **Investigate**: a row within tolerance over the period doesn't mean every day is.
+Masked real capture from a non-production tenant.*
 
 ### Step 3: Find the day on the Daily tab
 
 - **The chart** shows billed cost and priced logs per UTC day. The two lines should sit on top of
   each other.
-- **The grid**, **Per day and deployment**, has one row per day and deployment.
+- **The grid**, **Per day and deployment (all token types)**, has one row per day, Foundry
+  resource and deployment. Its **Diff %** is on cost: 100 × (logs, priced − billed cost) ÷ billed
+  cost.
 - **Select a row** to list the requests behind it: the 500 most expensive, each priced at the
-  billed rate. When a request came through your gateway, its app and end user are shown.
+  billed rate. When a request came through your gateway, its app and end user are shown. Cost
+  Management bills per day and deployment, not per request, so **Cost at billed rate** is an
+  estimate.
+
+![The Daily tab of the workbook: the chart Billed against Foundry logs, priced, per UTC day, and the grid Per day and deployment (all token types)](images/billing-audit-workbook-daily.png)
+
+*The **Daily** tab. Masked real capture from a non-production tenant.*
 
 ### Step 4: Check single requests on the Requests tab
 
@@ -718,9 +775,16 @@ What to do for each status:
 
 To see everything about one call, paste its `apim-request-id` into **Look up apim-request-id**. The
 grid underneath shows every record with that ID: your gateway's, Foundry's request log and
-Foundry's usage log.
+Foundry's usage log. It searches the last 31 days in every selected Foundry logs workspace, whatever
+**Requests in** and **Foundry resources** are set to.
 
-**Est. cost** is the request priced at the billed rate of its deployment over the last 31 days.
+**Est. cost** is the request priced at the billed rate of its deployment over the last 31 days. It's
+an estimate, and it stays blank until the deployment has been billed.
+
+![The Requests tab of the workbook: its own Requests in and Result parameters, the counts by result, and One row per request (newest 2,000)](images/billing-audit-workbook-requests.png)
+
+*The **Requests** tab, with its own request window. Masked real capture from a non-production
+tenant.*
 
 ### Step 5: Review Not comparable
 
@@ -731,10 +795,17 @@ counterpart. They're not errors in the comparison, but audit them separately:
 - **Other services:** Speech, trial tokens.
 - **No deployment tag:** billed rows with no `deployment` tag, so they can't be matched to a
   deployment.
-- **Billed elsewhere:** Claude, audited on the **Claude (CCU)** tab.
+- **Token meters without a rule:** a meter name the mapping doesn't know yet
+  ([how to add one](billing-audit.md#map-meters-to-token-types-with-rules-and-show-what-doesnt-map)).
+- **Logged, not billed** and **Billed, not logged:** token rows with only one side.
+- **Billed in CCU:** Claude, compared on the **Claude (CCU)** tab.
 - **Not billed (expected):** Microsoft-Decision-1 output.
 
-The **Reason** column explains each row.
+The **Unit** and **Reason** columns explain each row. No token rate is calculated for other units.
+
+![The Not comparable tab of the workbook: Not comparable with token logs, with its Unit and Reason columns](images/billing-audit-workbook-not-comparable.png)
+
+*The **Not comparable** tab. Masked real capture from a non-production tenant.*
 
 ### Step 6: Check Claude's discount on the Claude (CCU) tab
 
@@ -753,12 +824,175 @@ This tab rebuilds what the same tokens cost at Anthropic's list rates and compar
    contract** to find the days to raise with support.
 5. **Keep the rates current.** Anthropic's list rates are in the **Claude list rates** parameter,
    read from [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Add a model
-   there when you deploy a new one; until then its rows read *No rate*, never zero.
+   there when you deploy a new one; until then its rows read *No rate*, never zero. The tab shows
+   the rates read-only, in the collapsed group **Anthropic's list rates used**; the parameter itself
+   is hidden while you read the workbook. To change it, select **Edit**, then save the workbook,
+   which needs write access to it. A rerun of the deploy script replaces the workbook with the
+   template in this repository ([Part 1](#option-a-the-deploy-script-recommended)).
 
-**The same audit in Azure Monitor dashboards with Grafana.** Deploy it with
-`Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard`, then open **Azure Monitor > Dashboards with
-Grafana > claude-ccu-billing-audit**. It runs the tab's queries with the same parameters as Grafana
-variables; its rates are in the hidden `rates` variable (**Edit > Settings > Variables**). See
+### The same audit in Azure Monitor dashboards with Grafana
+
+With `-GrafanaDashboard`, the deploy script also adds two dashboards to Azure Monitor dashboards
+with Grafana. **Foundry billing audit: Azure OpenAI and other models** covers every tab above except
+Claude (CCU), and **Claude (CCU) billing audit** covers Claude. No Azure Managed Grafana instance is
+involved: the panels run their Log Analytics queries as the person viewing them. The request-level
+dashboard's queries are the workbook's, with its parameters as dashboard variables; two small panels,
+**Foundry resources in scope** and **Request window (UTC)**, have queries of their own.
+[Read it in the workbook or in Grafana](billing-audit.md#read-it-in-the-workbook-or-in-grafana) maps
+every tab and parameter to the dashboards, and lists where the two surfaces differ.
+
+**Open it.** In the Azure portal, open **Azure Monitor** > **Dashboards with Grafana** >
+**foundry-billing-audit** > **Open Dashboard with Grafana**, or use the link the deploy script
+printed. The gallery tags it *Azure OpenAI*, *Tokens* and *Billing audit*.
+
+![The top of the dashboard Foundry billing audit: Azure OpenAI and other models: the controls, the links bar, the header, the five headline tiles with their notes and the start of the summary table](images/billing-audit-dashboard-overview.png)
+
+*The top of the request-level dashboard, 30-day window. Masked real capture from a non-production
+tenant: billing, token and request figures, identifiers and the tile counts are blurred; dates,
+statuses, model and deployment names are real, and so are the Foundry resources in scope and the
+rows with an explained status.*
+
+**Find your way around.**
+
+- **The links bar** at the top acts as the tab strip: **Claude (CCU) billing audit** and **Foundry
+  billing audit workbook**. Each opens in a new browser tab, through the Azure portal. Each view
+  keeps its own time range and controls; nothing you set here is carried across.
+- **Collapsible rows** follow the workbook's tabs: **Audit summary** (open when the dashboard
+  opens), **Daily**, **Requests**, **Not comparable**, **Data checks** and **How to read this**,
+  which holds the workbook's help. Expanding a row loads it.
+- **Foundry resources in scope**, beside the Audit summary intro, counts the Foundry resources
+  selected from Azure Resource Graph: *N Foundry resources in scope*. Check it first. With none
+  listed, it shows, in amber: *No Foundry resources listed in this scope, so the cost audit isn't
+  assessed. Check the selection, the deployment's filters and your read access, or reload if Azure
+  Resource Graph is busy.* **Copies of billed data from Cost Management** and the apim-request-id
+  lookup don't depend on the selection and keep their own scope
+  ([troubleshooting](#troubleshooting)).
+- **The time range is the audit window:** whole UTC days, **Last 30 days** by default, and today
+  and yesterday are always left out. For a monthly review, choose the month's dates. If the audit
+  summary says *No logged or billed tokens in this window*, the window holds no usage for the
+  selected resources: choose a longer or earlier range. Resources in scope don't mean the window
+  has usage.
+
+**Set the controls** at the top. They mean the same as the workbook's
+[parameters](#open-it-and-set-the-parameters):
+
+| Control | Default | What it does |
+|---|---|---|
+| **Foundry resources** | **All** | The Foundry resources (kind AIServices or OpenAI) you can read, listed from Azure Resource Graph when the dashboard opens, in the subscriptions the deployment searched. A deployment with `-FoundryResourceId`, `-FoundryResourceGroup` or `-FoundryLocation` narrows it the same way. **Foundry resources in scope** counts the ones selected |
+| **Foundry logs workspaces** | **All** | The workspaces the deployment found. To change the list, redeploy, or edit the variable and save the dashboard |
+| **Tolerance (%)** | **1** | 0.5, 1, 2 or 5 |
+| **Ignore differences under** | **0.01** | 0.01, 0.10 or 1.00, in the billing currency |
+| **Round cached tokens** | **Yes** | Yes: 128-token steps on GPT-5.5 and earlier, as billed. No: the raw usage log |
+| **Selected row**, **Selected day** | Empty | Set by the drill-downs below |
+| **Requests in**, **Requests from (UTC)**, **Requests to (UTC)**, **Result**, **Look up apim-request-id** | Last 24 hours, empty, empty, All, empty | The Requests row's own controls, below |
+
+**Follow a row down to its requests:**
+
+1. **Read the tiles** on **Audit summary**: **Billed (Cost Management)**, **Foundry logs, priced**,
+   **Difference**, **Within tolerance** and **Investigate**. Each note is underneath: the UTC days
+   from and to, *logged tokens x effective rate*, the difference as a percentage of billed, *deployment
+   and token-type rows*, and how many more rows have an explained status.
+2. **Select a row.** In **Logged against billed, per deployment and token type**, select a row's
+   **Resource**, **Deployment** or **Token type** cell and choose **Show this row by UTC day**.
+   **Selected row** at the top fills in, and **The selected row, by UTC day** shows the row day by
+   day. With nothing selected, that table says *No row selected: ...*.
+
+   ![The selected row, by UTC day, in the request-level dashboard, for a gpt-6-astra Cached input row](images/billing-audit-dashboard-selected-row.png)
+
+   *The selected row, by UTC day, for the gpt-6-astra Cached input row (its meter is in the
+   **Meters** column): two of its days read **Investigate** and two **Within tolerance**. In the
+   overview above, the same row reads **Within tolerance** over the period: a row within tolerance
+   over the period doesn't mean every day is. Masked real capture from a non-production tenant.*
+
+3. **Find the day.** Expand **Daily**. **Billed against Foundry logs, priced, per UTC day** shows
+   the priced logs as bars and billed cost as a line. In **Per day and deployment (all token
+   types)**, select a **Day**, **Resource** or **Deployment** cell and choose **List the requests
+   behind this day**. **Selected day** fills in, and **Requests behind the selected day and
+   deployment (500 most expensive)** lists them, each with its estimated cost at the billed rate.
+
+   ![The Daily row of the request-level dashboard: the per-day table, and the requests behind 2026-11-23 for gpt-6-astra](images/billing-audit-dashboard-daily.png)
+
+   *The **Daily** row's two tables: **Per day and deployment (all token types)**, and the requests
+   behind 2026-11-23 for gpt-6-astra. Masked real capture from a non-production tenant.*
+
+4. **Look at one request.** Select its **apim-request-id** and choose **Look up this
+   apim-request-id (Requests row)**. **Look up apim-request-id** at the top fills in; the records
+   are in **Every record for the apim-request-id above**, in the **Requests** row.
+
+**Reset.** Empty **Selected row** or **Selected day** at the top, or use the panel link **Clear the
+selected row** or **Clear the selected day**. Empty **Look up apim-request-id** to clear the lookup.
+
+**The Requests row has its own window,** not the time range:
+
+- **Requests in** sets the hours before **Requests to (UTC)**, or before now when that is empty:
+  the last hour, 4, 12, 24 or 48 hours, or 7 days. The default is 24 hours.
+- **Requests from (UTC)** and **Requests to (UTC)**, for example `2026-11-30 14:00`, set an earlier
+  window. Clear both to go back.
+- **Request window (UTC)** shows the window in use. An invalid date, or a from date that isn't
+  before the to date, shows no requests and says why there.
+- **Requests in the window, by result** counts every result, whatever **Result** is set to:
+  *Tokens match*, *Tokens differ*, *Not in Foundry logs* (in your gateway's records only, after 15
+  minutes), *Waiting for logs* (the same, within 15 minutes) and *Not in gateway* (in Foundry's logs
+  only).
+- **One row per request (newest 2,000)** is filtered by **Result**. It shows the gateway's input,
+  cached, cache-write and output tokens against Foundry's, the cached tokens both in billed steps and
+  exact, **Est. cost**, the resource, model, caller object ID and HTTP status.
+- **Every record for the apim-request-id above** lists your gateway's record and every Foundry log
+  row with that ID in the last 31 days, in every selected logs workspace. The **Foundry resources**
+  selection doesn't apply, and an empty ID lists nothing.
+
+![The Requests row of the request-level dashboard: Request window (UTC), Requests in the window, by result, and One row per request (newest 2,000)](images/billing-audit-dashboard-requests.png)
+
+*The **Requests** row. Masked real capture from a non-production tenant.*
+
+**The other rows** hold the same tables as the workbook's tabs. Statuses are coloured rather than
+shown as icons ([the colours](billing-audit.md#where-the-two-surfaces-differ)); there is no red or
+green.
+
+- **Not comparable** holds **Not comparable with token logs**: billed items that aren't tokens
+  (seconds, hours, characters and other units), billed rows without a deployment tag, and logged-only
+  or billed-only token rows, each with its **Unit** and **Reason**. Claude rows, when they appear
+  here, point to the Claude (CCU) dashboard (link at the top), where Claude is compared.
+
+  ![The Not comparable row of the request-level dashboard: Not comparable with token logs, with its Meter, Unit and Reason columns](images/billing-audit-dashboard-not-comparable.png)
+
+  *The **Not comparable** row. Masked real capture from a non-production tenant: resource names,
+  quantities, costs and day counts are blurred; deployments, meters, reasons and most units are
+  real.*
+
+- **Data checks** holds **Sources per Foundry resource** (the **Check** column, requests in the
+  usage and request logs, days with logs and with billing, **Last log (UTC)**, **Last copy (UTC)**
+  and gateway records), **Fields in Foundry's usage log (watch for new token fields)**, with *NEW*
+  and *Check* rows first, and **Copies of billed data from Cost Management**. Unlike the workbook,
+  which shows times in the portal's time zone, the dashboard shows them in UTC.
+
+  ![The Data checks row of the request-level dashboard: Sources per Foundry resource, Fields in Foundry's usage log, and Copies of billed data from Cost Management](images/billing-audit-dashboard-data-checks.png)
+
+  *The **Data checks** row. Masked real capture from a non-production tenant: resource names,
+  subscription and run IDs, counts and costs are blurred; checks, field names, statuses, dates and
+  times are real.*
+
+**Who can use it.** **Reader** on the dashboard;
+[**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required)
+(or **Monitoring Reader**, which the
+[dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)
+name) on the audit workspace and on the Foundry logs workspaces; and **Reader**, or other read
+access, on the Foundry resources or a scope above them, so that the **Foundry resources** list shows
+them. Workspace access alone leaves that list empty, because Azure Resource Graph returns only
+resources the viewer can read
+([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)),
+and **Foundry resources in scope** then says *No Foundry resources listed in this scope*. See the
+[roles](#2-check-the-permissions).
+
+**The Claude (CCU) dashboard.** Open it from the links bar, or from **Azure Monitor** >
+**Dashboards with Grafana** > **claude-ccu-billing-audit** > **Open Dashboard with Grafana**. It
+runs the Claude (CCU) tab's queries with the same parameters as Grafana variables, over its own
+time range (**Last 30 days** by default). Its rates are in the hidden `rates` variable (**Edit** >
+**Settings** > **Variables**). Its viewers need only **Reader** on it and
+[**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac)
+(or **Monitoring Reader**, which the
+[dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)
+name) on the audit workspace: it reads only its tables there. See
 [the dashboard with Grafana](claude-ccu-audit.md#the-dashboard-with-grafana).
 
 ### Run the live demo
@@ -812,8 +1046,8 @@ least the month plus a few days.
 ### Deploy-FoundryBillingAudit.ps1
 
 Finds the Foundry resources and their logs workspaces, then deploys the workspace (or the tables
-in an existing one), the data collection rule, the upload role and the workbook. Supports
-`-WhatIf`.
+in an existing one), the data collection rule, the upload role and the workbook, and, with
+`-GrafanaDashboard`, the two dashboards with Grafana. Supports `-WhatIf`.
 
 | Parameter | Required | Default | Description |
 |---|---|---|---|
@@ -834,8 +1068,9 @@ in an existing one), the data collection rule, the upload role and the workbook.
 | `-Tags` | | `@{ purpose = 'foundry-billing-audit' }` | Tags for a new resource group and new resources |
 | `-SkipWorkbook` | | Off | Deploy the tables and the rule only |
 | `-CopyIdentityObjectId` | | None | The daily copy's identity, for example the Automation account's managed identity. It gets Monitoring Metrics Publisher on the rule and Monitoring Reader on each Foundry resource. Needs Owner or User Access Administrator on the resources. |
-| `-GrafanaDashboard` | | Off | Also deploy the Claude (CCU) dashboard to Azure Monitor dashboards with Grafana, with [grafana-dashboard.bicep](../billing-audit/grafana-dashboard.bicep). Registers the `Microsoft.Dashboard` resource provider if needed. |
-| `-GrafanaDashboardName` | | `claude-ccu-billing-audit` | Name of the dashboard resource |
+| `-GrafanaDashboard` | | Off | Also deploy two dashboards to Azure Monitor dashboards with Grafana, each with [grafana-dashboard.bicep](../billing-audit/grafana-dashboard.bicep): the audit of Azure OpenAI and other models billed in tokens, and the Claude (CCU) audit. Each links to the other and to the workbook. Registers the `Microsoft.Dashboard` resource provider if needed. With `-WhatIf`, it prints the subscriptions and the filter that the first dashboard's **Foundry resources** list would use. |
+| `-GrafanaAuditDashboardName` | | `foundry-billing-audit` | Name of the dashboard resource for Azure OpenAI and other models |
+| `-GrafanaDashboardName` | | `claude-ccu-billing-audit` | Name of the Claude (CCU) dashboard resource. The script stops if both names are the same. |
 | `-WhatIf` | | Off | Find everything and run `az deployment group what-if` (when the resource group exists), but change nothing |
 
 ### Copy-FoundryBilledUsage.ps1
@@ -979,18 +1214,27 @@ tables keep their own retention, `tableRetentionInDays` and `historyRetentionInD
 
 ### grafana-dashboard.bicep
 
-Deploys [grafana/claude-ccu-dashboard.json](../billing-audit/grafana/claude-ccu-dashboard.json) as a
-`Microsoft.Dashboard/dashboards` resource with its `dashboardDefinitions/default` child (API version
-2026-09-01). `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` runs it after `main.bicep`, and fills
-in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_URL__`, first: a Bicep
-`replace()` can't, because ARM limits a string in a template expression to 131,072 characters.
+Deploys one dashboard to Azure Monitor dashboards with Grafana: a `Microsoft.Dashboard/dashboards`
+resource with its `dashboardDefinitions/default` child (API version 2026-09-01).
+`Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` runs it twice after `main.bicep`, once for each
+dashboard, and fills in each dashboard's placeholders first: a Bicep `replace()` can't, because ARM
+limits a string in a template expression to 131,072 characters.
+
+| Dashboard JSON | Resource name | `dashboardTags` the script passes | Placeholders the script fills in |
+|---|---|---|---|
+| [grafana/foundry-billing-audit-dashboard.json](../billing-audit/grafana/foundry-billing-audit-dashboard.json) | `foundry-billing-audit`, or `-GrafanaAuditDashboardName` | `Azure OpenAI,Tokens,Billing audit` | `__AUDIT_WORKSPACE_ID__`, `__WORKBOOK_URL__`, `__CLAUDE_DASHBOARD_URL__`, `__FOUNDRY_SUBSCRIPTIONS__` and `__FOUNDRY_FILTER__` (where the Foundry resources list searches), and `__LOGS_WORKSPACES__` |
+| [grafana/claude-ccu-dashboard.json](../billing-audit/grafana/claude-ccu-dashboard.json) | `claude-ccu-billing-audit`, or `-GrafanaDashboardName` | `Claude,CCU,Billing audit` | `__AUDIT_WORKSPACE_ID__`, `__WORKBOOK_URL__` and `__AUDIT_DASHBOARD_URL__` |
+
+Each dashboard's link to the other one points at that dashboard's page in the Azure portal, in the
+same resource group, so deploy them together. The repository's CI checks that both JSON files load
+and keep their placeholders, and fails when a request-level query differs from the workbook's.
 
 | Parameter | Default | Description |
 |---|---|---|
-| `location` | The resource group's region | Region of the dashboard |
-| `name` | `claude-ccu-billing-audit` | Name of the dashboard resource |
+| `location` | The resource group's region | Region of the dashboard. The script passes the audit workspace's region. |
+| `name` | `claude-ccu-billing-audit` | Name of the dashboard resource. The script passes each dashboard's name. |
 | `serializedData` | Required | The dashboard JSON, placeholders filled in |
-| `dashboardTags` | `Claude,CCU,Billing audit` | Tags shown in **Dashboards with Grafana**, set as the Azure tag `GrafanaDashboardTags` |
+| `dashboardTags` | `Claude,CCU,Billing audit` | Tags shown in **Dashboards with Grafana**, set as the Azure tag `GrafanaDashboardTags`. The script passes each dashboard's tags, as in the table above. |
 | `tags` | `{}` | Other tags for the dashboard |
 
 **Output:** `dashboardResourceId`.
@@ -1005,7 +1249,7 @@ in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_UR
 | *The workspace ... is in <region>, and the data collection rule must be in the same region.* | Leave `-Location` out, or set it to the workspace's region. |
 | *RequestDisallowedByAzure ... The selected region is currently not accepting new customers* | The region doesn't accept new resources of that type for your subscription. Choose another region in the same geography. |
 | The deploy script warns *Skipped subscription ...* | With `-FoundrySubscriptionId '*'`, you can see the subscription but can't list its resources. Ask for Reader, or ignore it. |
-| The workbook shows 0 or nothing everywhere | Open **Data checks** and follow the **Check** column. Check **Foundry logs workspaces**. |
+| The workbook shows 0 or nothing everywhere | If **Audit summary** says *No logged or billed tokens in this window*, the audit window holds no usage for the selected resources: choose a longer or earlier one. Otherwise open **Data checks** and follow the **Check** column, and check **Foundry logs workspaces**. |
 | A parameter list is empty | You need Reader on the resources it lists, and the subscription selected in **Subscriptions**. |
 | *This query could not run because some parameters are not set* | Set the parameter the message names, usually **Foundry logs workspaces**. |
 | The copy fails with HTTP 403 from Cost Management | The identity needs Cost Management Reader on the subscription. Wait up to 30 minutes after assigning it. With `-SubscriptionId '*'`, such subscriptions are skipped with a warning instead. |
@@ -1027,7 +1271,11 @@ in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_UR
 | The Claude (CCU) tab reads *No deployment type* | The deployment was deleted before the first copy recorded its type. Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types**. |
 | The Claude (CCU) tab shows no token metrics | Check *Token metrics copied* in its status tiles, and that the copy ran after the Monitoring Reader roles applied (up to 30 minutes). |
 | The dashboard with Grafana says *Failed to load dashboard* | The dashboard JSON is malformed, for example after a hand edit. Redeploy it from the repository with `-GrafanaDashboard`; the repository's CI checks its structure. |
-| Dashboard panels show an access error or no data for one viewer | Its panels run as the viewer. Give them Log Analytics Reader on the audit workspace. |
+| Dashboard panels show an access error or no data for one viewer | Its panels run as the viewer. For **Claude (CCU) billing audit**, give them [Log Analytics Reader](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac) (or Monitoring Reader, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) on the audit workspace. For **Foundry billing audit: Azure OpenAI and other models**, also on every Foundry logs workspace ([roles](#2-check-the-permissions)). |
+| **Foundry resources in scope** says *No Foundry resources listed in this scope* (request-level dashboard) | The dashboard's **Foundry resources** list is empty. Causes: an empty selection, or the deployment's `-FoundryResourceId`, `-FoundryResourceGroup` or `-FoundryLocation` filter leaves nothing; no read access to the Foundry resources (Azure Resource Graph lists only what the viewer can read, so workspace access alone shows none); or Resource Graph throttling the viewer (HTTP 429). The cost audit's panels then have nothing to assess, while **Copies of billed data from Cost Management** and the apim-request-id lookup keep their own scope. Fix: select **All** in **Foundry resources**; give Reader, or other read access, on the Foundry resources or a scope above them; deploy again if the filter or subscriptions are wrong; if Resource Graph is busy, reload in a minute ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#throttling)). The workbook can't reach this state: its **Foundry resources** parameter is required, so it asks for a value instead. |
+| The request-level dashboard's **Foundry resources** list misses some resources | Azure Resource Graph lists only the resources the viewer can read: give Reader, or other read access, on the missing Foundry resources or a scope above them. If the viewer can read them, the deployment's subscriptions or its `-FoundryResourceId`, `-FoundryResourceGroup` or `-FoundryLocation` filter leave them out: deploy again with the right scope. |
+| The dashboard's **Requests** row shows no requests | Read **Request window (UTC)**. A date that isn't valid, or a **Requests from (UTC)** that isn't before **Requests to (UTC)**, shows no requests and says why there: fix it, or clear both. Otherwise widen **Requests in**; the time range at the top doesn't apply to this row. |
+| A redeployed dashboard still shows the old version | The Azure portal keeps the Grafana frame that's already open. Reload the portal page. |
 
 ## Remove everything
 
@@ -1042,7 +1290,8 @@ in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_UR
    4. Delete the Automation account, if you created it only for this.
 2. **Remove the gateway's upload.** Stop it, and remove its role assignment on the rule.
 3. **Delete the audit resources.** Delete the resource group if you created it only for the audit.
-   Otherwise delete the workbook, the dashboard with Grafana (if you deployed it), the data
+   Otherwise delete the workbook, both dashboards with Grafana (`foundry-billing-audit` and
+   `claude-ccu-billing-audit`, or the names you gave them), if you deployed them, the data
    collection rule, the role assignments on the rule, and the workspace, or only the `_CL` tables
    if you used an existing workspace.
 
@@ -1064,6 +1313,11 @@ in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_UR
 - [Azure Workbooks access control](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control): Workbook Reader and Workbook Contributor (*Live*)
 - [Create a new workbook](https://learn.microsoft.com/entra/identity/monitoring-health/howto-use-workbooks#create-a-new-workbook): Advanced Editor and Save As (*Live*)
 - [Resource Graph permissions](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph): results only for resources you can read (*Live*)
+- [Resource Graph throttling](https://learn.microsoft.com/azure/governance/resource-graph/overview#throttling): queries are throttled per user (checked 2026-12-03)
+- [Query across resources, permissions](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required): read permission on each workspace queried, as Log Analytics Reader gives (checked 2026-12-03)
+- [Visualize Azure Monitor data with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview): dashboards with Grafana at no cost, Azure Monitor Logs and Azure Resource Graph as data sources, current-user authentication only, and the features not supported (checked 2026-12-03)
+- [Use Azure Monitor dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards): Reader to view a dashboard, Contributor to edit it, viewers need access to its data sources, Monitoring Reader named for Azure Monitor data, and dashboard tags from the Azure tag `GrafanaDashboardTags` (checked 2026-12-03)
+- [Manage access to Log Analytics workspaces](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac): Log Analytics Reader can view and search all monitoring data (checked 2026-12-03)
 - [Retention of metrics](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics): platform metrics "stored for **93 days**", and at most 30 days on one chart (*Live*, 2026-12-03)
 - [Metrics - List](https://learn.microsoft.com/rest/api/monitor/metrics/list): `top` "Defaults to 10", `interval` `P1D`, "Limit 20 metrics" per request (*Live*, 2026-12-03)
 - [Supported metrics for Microsoft.CognitiveServices/accounts](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-metrics): each of the three cache metrics "Applies to Anthropic model deployments" and carries `ContextLength` (*Live*, 2026-12-03)
@@ -1097,3 +1351,10 @@ in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_UR
   - **Several logs workspaces:** all 13 workbook queries returned the same audit with one, two and
     three workspaces (two of them holding copies of the same logs), and the same tiles as before:
     $400.78 billed against $400.74 priced logs.
+- *Live test*, 2026-12-03: the dashboard **Foundry billing audit: Azure OpenAI and other models**
+  against the workbook, query by query, with the same literal parameters, in a non-production
+  tenant. On the first run, 49 of 51 results matched cell by cell; the two that didn't were rolling
+  request windows, changed by requests arriving between the two runs, and they matched when rerun on
+  settled data. An independent reviewer's run of all 13 request-level queries in both test tenants
+  found 0 differing rows. Details and limits are in
+  [What we verified](billing-audit.md#what-we-verified).

@@ -21,9 +21,11 @@
        rule for the uploaders; and the workbook, with its subscriptions, workspaces and Foundry
        resources filled in.
     5. Gives -CopyIdentityObjectId Monitoring Reader on each Foundry resource, for the token metrics.
-    6. With -GrafanaDashboard, deploys the Claude (CCU) dashboard to Azure Monitor dashboards with
-       Grafana, reading the same workspace as the workbook. Registers the Microsoft.Dashboard
-       resource provider in -SubscriptionId if needed.
+    6. With -GrafanaDashboard, deploys two dashboards to Azure Monitor dashboards with Grafana:
+       the request-level audit of Azure OpenAI and the other models billed in tokens (the
+       workbook's request-level tabs), and the Claude (CCU) audit. Each links to the other and to
+       the workbook. Registers the Microsoft.Dashboard resource provider in -SubscriptionId if
+       needed.
     7. Prints the values the copy script and your gateway need.
 
     Run it with -WhatIf first to see what it finds and what it would change.
@@ -94,12 +96,18 @@
     Deploy the tables and the rule only.
 
 .PARAMETER GrafanaDashboard
-    Also deploy grafana/claude-ccu-dashboard.json as a dashboard in Azure Monitor > Dashboards
-    with Grafana, in -ResourceGroup. No Azure Managed Grafana instance is needed. Its panels run
-    as the person viewing them, so viewers need read access to the audit workspace.
+    Also deploy grafana/foundry-billing-audit-dashboard.json and grafana/claude-ccu-dashboard.json
+    as dashboards in Azure Monitor > Dashboards with Grafana, in -ResourceGroup. No Azure Managed
+    Grafana instance is needed. Their panels run as the person viewing them, so viewers need read
+    access to the audit workspace and, for the request-level dashboard, to the Foundry logs
+    workspaces.
 
 .PARAMETER GrafanaDashboardName
-    Name of the dashboard resource. Default claude-ccu-billing-audit.
+    Name of the Claude (CCU) dashboard resource. Default claude-ccu-billing-audit.
+
+.PARAMETER GrafanaAuditDashboardName
+    Name of the request-level dashboard resource (Azure OpenAI and other models). Default
+    foundry-billing-audit.
 
 .EXAMPLE
     ./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId 00000000-0000-0000-0000-000000000000 `
@@ -146,7 +154,8 @@ param(
     [hashtable] $Tags = @{ purpose = 'foundry-billing-audit' },
     [switch] $SkipWorkbook,
     [switch] $GrafanaDashboard,
-    [string] $GrafanaDashboardName = 'claude-ccu-billing-audit'
+    [string] $GrafanaDashboardName = 'claude-ccu-billing-audit',
+    [string] $GrafanaAuditDashboardName = 'foundry-billing-audit'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -155,6 +164,7 @@ $here         = $PSScriptRoot
 $templateFile = Join-Path $here 'main.bicep'
 $workbookFile = Join-Path $here 'foundry-billing-audit.workbook'
 $grafanaFile  = Join-Path $here 'grafana\claude-ccu-dashboard.json'
+$auditGrafanaFile = Join-Path $here 'grafana\foundry-billing-audit-dashboard.json'
 
 function Invoke-AzJson {
     param([Parameter(Mandatory)][string[]] $Arguments)
@@ -239,6 +249,10 @@ function Get-LogsWorkspaces([object[]] $Accounts) {
 
 # ------------------------------------------------------------------ main
 
+if ($GrafanaDashboard -and $GrafanaDashboardName -ieq $GrafanaAuditDashboardName) {
+    throw "-GrafanaDashboardName and -GrafanaAuditDashboardName are both '$GrafanaDashboardName'. The two dashboards need different names; the request-level one defaults to foundry-billing-audit."
+}
+
 $me = Get-SignedInIdentity
 Write-Host "Signed in as $($me.Name) ($($me.Type) $($me.ObjectId))."
 $tenantId = (Invoke-AzJson @('account', 'show', '--subscription', $SubscriptionId)).tenantId
@@ -278,6 +292,11 @@ else {
 if (-not $accounts) { throw 'No Foundry resources found. Check -FoundrySubscriptionId, -FoundryResourceGroup, -FoundryLocation and -FoundryResourceId.' }
 $foundryIds  = @($accounts | ForEach-Object { $_.id })
 $foundrySubs = @($foundryIds | ForEach-Object { $_.Split('/')[2].ToLowerInvariant() } | Select-Object -Unique)
+# The request-level dashboard lists Foundry resources from Azure Resource Graph when it opens, in these subscriptions and
+# narrowed as this search was: exactly -FoundryResourceId, or only -FoundryResourceGroup and -FoundryLocation.
+$quoteList = { param($Values) ($Values | ForEach-Object { "'$_'" }) -join ', ' }
+$foundryFilter = if ($FoundryResourceId) { " and id in~ ($(& $quoteList $foundryIds))" }
+else { (@(if ($rgFilter) { " and resourceGroup in~ ($(& $quoteList $rgFilter))" }) + @(if ($locFilter) { " and location in~ ($(& $quoteList $locFilter))" })) -join '' }
 Write-Host "Foundry resources to audit: $($accounts.Count), in $($foundrySubs.Count) subscription(s) and $(@($accounts | ForEach-Object { ConvertTo-Region $_.location } | Select-Object -Unique).Count) region(s):"
 $accounts | Sort-Object { $_.location }, { $_.name } | ForEach-Object {
     Write-Host ('  {0,-44} {1,-18} {2,-36} {3}' -f $_.name, (ConvertTo-Region $_.location), $_.id.Split('/')[4], $_.id.Split('/')[2])
@@ -375,11 +394,15 @@ if (-not $SkipWorkbook) {
 }
 
 # The dashboard JSON from the repo; its placeholders are filled in after the main deployment.
-$grafana = ''
+$grafana = ''; $auditGrafana = ''
 if ($GrafanaDashboard) {
     $grafana = (Get-Content -Path $grafanaFile -Raw).Replace("`r`n", "`n")
-    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__') {
+    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__AUDIT_DASHBOARD_URL__') {
         if (-not $grafana.Contains($placeholder)) { throw "$grafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
+    }
+    $auditGrafana = (Get-Content -Path $auditGrafanaFile -Raw).Replace("`r`n", "`n")
+    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_SUBSCRIPTIONS__', '__FOUNDRY_FILTER__', '__LOGS_WORKSPACES__') {
+        if (-not $auditGrafana.Contains($placeholder)) { throw "$auditGrafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
     }
     $provider = Invoke-AzJson @('provider', 'show', '--subscription', $SubscriptionId, '--namespace', 'Microsoft.Dashboard')
     if ($provider.registrationState -ne 'Registered' -and $PSCmdlet.ShouldProcess("Microsoft.Dashboard in subscription $SubscriptionId", 'Register the resource provider')) {
@@ -427,7 +450,8 @@ try {
                 ForEach-Object { Write-Host ('  {0,-8} {1}' -f $_.changeType, $_.resourceId) }
         }
         if ($GrafanaDashboard) {
-            Write-Host "Then grafana-dashboard.bicep would deploy Microsoft.Dashboard/dashboards/$GrafanaDashboardName in $ResourceGroup, with the audit workspace and the workbook link filled in." -ForegroundColor Cyan
+            Write-Host "Then grafana-dashboard.bicep would deploy Microsoft.Dashboard/dashboards/$GrafanaAuditDashboardName and Microsoft.Dashboard/dashboards/$GrafanaDashboardName in $ResourceGroup, with the workspaces, Foundry resources and links filled in." -ForegroundColor Cyan
+            Write-Host "$GrafanaAuditDashboardName would list the Foundry resources (kinds AIServices and OpenAI) in subscription(s) $($foundrySubs -join ', ')$(if ($foundryFilter) { ", only where$($foundryFilter.Substring(4))" })." -ForegroundColor Cyan
         }
         return [pscustomobject]@{
             SubscriptionId          = $SubscriptionId
@@ -439,7 +463,8 @@ try {
             FoundrySubscriptions    = $foundrySubs
             LogsWorkspaceResourceId = $logsWorkspaces
             MonitoringReaderFor     = $copyIdentities
-            GrafanaDashboard        = $(if ($GrafanaDashboard) { $GrafanaDashboardName } else { '' })
+            GrafanaDashboard        = $(if ($GrafanaDashboard) { "$GrafanaAuditDashboardName, $GrafanaDashboardName" } else { '' })
+            DashboardFoundryFilter  = $(if ($GrafanaDashboard) { $foundryFilter } else { '' })
         }
     }
     Write-Host "Deploying to $ResourceGroup in $Location ..."
@@ -469,46 +494,62 @@ foreach ($principal in $copyIdentities) {
 
 $o = $deployment.properties.outputs
 
-# The Claude (CCU) dashboard, in its own template: ARM template functions can't edit a string this long.
-$grafanaId = ''
+# The two dashboards, each in its own deployment of grafana-dashboard.bicep: ARM template functions can't edit a string this long.
+$grafanaId = ''; $auditGrafanaId = ''
 if ($GrafanaDashboard) {
     $workbookUrl = if ($o.workbookResourceId.value) { "https://portal.azure.com/#resource$($o.workbookResourceId.value)/workbook" } else { '' }
-    $definition = $grafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl)
-    $grafanaParams = Join-Path ([IO.Path]::GetTempPath()) "foundry-billing-audit-grafana-$([guid]::NewGuid().ToString('n')).json"
-    @{
-        '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
-        contentVersion = '1.0.0.0'
-        parameters     = @{
-            location       = @{ value = $Location }
-            name           = @{ value = $GrafanaDashboardName }
-            serializedData = @{ value = $definition }
-            tags           = @{ value = $Tags }
+    $dashboardUrl = { param($Name) "https://portal.azure.com/#@$tenantId/resource/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroup/providers/Microsoft.Dashboard/dashboards/$Name/monitorDashboard" }
+    # The Foundry resources list reads Azure Resource Graph in the subscriptions searched here, as the workbook does; the logs
+    # workspaces are a custom variable ("text : value" separated by commas), the workbook's default.
+    $subscriptionList = ($foundrySubs | ForEach-Object { "`"$_`"" }) -join ','
+    $logsOptions = ($logsWorkspaces | ForEach-Object { "$($_.Split('/')[-1]) : workspace('$_').AzureDiagnostics" }) -join ','
+    $dashboards = @(
+        [ordered]@{ Name = $GrafanaAuditDashboardName; Tags = 'Azure OpenAI,Tokens,Billing audit'
+            Definition = $auditGrafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl).
+                Replace('__CLAUDE_DASHBOARD_URL__', (& $dashboardUrl $GrafanaDashboardName)).Replace('"__FOUNDRY_SUBSCRIPTIONS__"', $subscriptionList).Replace('__FOUNDRY_FILTER__', $foundryFilter).Replace('__LOGS_WORKSPACES__', $logsOptions) },
+        [ordered]@{ Name = $GrafanaDashboardName; Tags = 'Claude,CCU,Billing audit'
+            Definition = $grafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl).
+                Replace('__AUDIT_DASHBOARD_URL__', (& $dashboardUrl $GrafanaAuditDashboardName)) })
+    foreach ($d in $dashboards) {
+        $grafanaParams = Join-Path ([IO.Path]::GetTempPath()) "foundry-billing-audit-grafana-$([guid]::NewGuid().ToString('n')).json"
+        @{
+            '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
+            contentVersion = '1.0.0.0'
+            parameters     = @{
+                location       = @{ value = $Location }
+                name           = @{ value = $d.Name }
+                serializedData = @{ value = $d.Definition }
+                dashboardTags  = @{ value = $d.Tags }
+                tags           = @{ value = $Tags }
+            }
+        } | ConvertTo-Json -Depth 20 | Set-Content -Path $grafanaParams -Encoding utf8 -WhatIf:$false
+        try {
+            Write-Host "Deploying the dashboard $($d.Name) to Azure Monitor dashboards with Grafana ..."
+            $g = Invoke-AzJson @('deployment', 'group', 'create', '--name', "$($d.Name)-$([DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))",
+                '--subscription', $SubscriptionId, '--resource-group', $ResourceGroup, '--template-file', (Join-Path $here 'grafana-dashboard.bicep'), '--parameters', "@$grafanaParams")
+            if ($d.Name -eq $GrafanaDashboardName) { $grafanaId = $g.properties.outputs.dashboardResourceId.value }
+            else { $auditGrafanaId = $g.properties.outputs.dashboardResourceId.value }
         }
-    } | ConvertTo-Json -Depth 20 | Set-Content -Path $grafanaParams -Encoding utf8 -WhatIf:$false
-    try {
-        Write-Host "Deploying the dashboard $GrafanaDashboardName to Azure Monitor dashboards with Grafana ..."
-        $g = Invoke-AzJson @('deployment', 'group', 'create', '--name', "foundry-billing-audit-grafana-$([DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))",
-            '--subscription', $SubscriptionId, '--resource-group', $ResourceGroup, '--template-file', (Join-Path $here 'grafana-dashboard.bicep'), '--parameters', "@$grafanaParams")
-        $grafanaId = $g.properties.outputs.dashboardResourceId.value
-    }
-    finally {
-        Remove-Item -Path $grafanaParams -ErrorAction SilentlyContinue -WhatIf:$false
+        finally {
+            Remove-Item -Path $grafanaParams -ErrorAction SilentlyContinue -WhatIf:$false
+        }
     }
 }
 
 $result = [pscustomobject]@{
-    SubscriptionId                = $SubscriptionId
-    ResourceGroup                 = $ResourceGroup
-    Location                      = $Location
-    AuditWorkspaceResourceId      = $o.workspaceResourceId.value
-    AuditWorkspaceId              = (Invoke-Arm "$($o.workspaceResourceId.value)?api-version=2022-10-01").properties.customerId
-    LogsWorkspaceResourceId       = $logsWorkspaces
-    FoundryResources              = $foundryIds.Count
-    FoundrySubscriptions          = $foundrySubs -join ','
-    DataCollectionRuleImmutableId = $o.dataCollectionRuleImmutableId.value
-    LogsIngestionEndpoint         = $o.logsIngestionEndpoint.value
-    WorkbookResourceId            = $o.workbookResourceId.value
-    GrafanaDashboardResourceId    = $grafanaId
+    SubscriptionId                  = $SubscriptionId
+    ResourceGroup                   = $ResourceGroup
+    Location                        = $Location
+    AuditWorkspaceResourceId        = $o.workspaceResourceId.value
+    AuditWorkspaceId                = (Invoke-Arm "$($o.workspaceResourceId.value)?api-version=2022-10-01").properties.customerId
+    LogsWorkspaceResourceId         = $logsWorkspaces
+    FoundryResources                = $foundryIds.Count
+    FoundrySubscriptions            = $foundrySubs -join ','
+    DataCollectionRuleImmutableId   = $o.dataCollectionRuleImmutableId.value
+    LogsIngestionEndpoint           = $o.logsIngestionEndpoint.value
+    WorkbookResourceId              = $o.workbookResourceId.value
+    GrafanaAuditDashboardResourceId = $auditGrafanaId
+    GrafanaDashboardResourceId      = $grafanaId
 }
 
 Write-Host 'Next: copy billed usage for every subscription with Foundry resources (role assignments can take up to 30 minutes to apply):' -ForegroundColor Cyan
@@ -517,7 +558,7 @@ Write-Host ("  ./billing-audit/Copy-FoundryBilledUsage.ps1 -SubscriptionId '{0}'
 if ($result.WorkbookResourceId) {
     Write-Host "Workbook: https://portal.azure.com/#@$tenantId/resource$($result.WorkbookResourceId)/workbook" -ForegroundColor Cyan
 }
-if ($result.GrafanaDashboardResourceId) {
-    Write-Host "Dashboard with Grafana: https://portal.azure.com/#@$tenantId/resource$($result.GrafanaDashboardResourceId) (select Open Dashboard with Grafana)" -ForegroundColor Cyan
+foreach ($id in @($result.GrafanaAuditDashboardResourceId, $result.GrafanaDashboardResourceId) | Where-Object { $_ }) {
+    Write-Host "Dashboard with Grafana: https://portal.azure.com/#@$tenantId/resource$id/monitorDashboard" -ForegroundColor Cyan
 }
 $result

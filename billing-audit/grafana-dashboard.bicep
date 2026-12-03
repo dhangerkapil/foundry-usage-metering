@@ -1,12 +1,14 @@
-// Claude (CCU) billing audit dashboard for Azure Monitor dashboards with Grafana.
+// One billing audit dashboard for Azure Monitor dashboards with Grafana. Deploy-FoundryBillingAudit.ps1 deploys it
+// twice: grafana/foundry-billing-audit-dashboard.json (Azure OpenAI and other models billed in tokens) and
+// grafana/claude-ccu-dashboard.json (Claude, billed in CCU).
 //
-// No Azure Managed Grafana instance is involved: the dashboard's panels query the audit workspace
-// through the built-in Azure Monitor data source, as the person viewing the dashboard.
+// No Azure Managed Grafana instance is involved: the dashboard's panels query the audit workspace (and, for the
+// request-level dashboard, the Foundry logs workspaces) through the built-in Azure Monitor data source, as the
+// person viewing the dashboard.
 //
-// Deploy it with Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard, after main.bicep. The script
-// fills in the audit workspace and the workbook link in grafana/claude-ccu-dashboard.json. A
-// template function can't do it here: ARM limits a string in a template expression to 131,072
-// characters, and the dashboard is longer.
+// Deploy it with Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard, after main.bicep. The script fills in the
+// workspaces, the Foundry resources and the links in the dashboard JSON. A template function can't do it here:
+// ARM limits a string in a template expression to 131,072 characters, and the dashboards are longer.
 
 @description('Region of the dashboard. The script uses the audit workspace\'s region.')
 param location string = resourceGroup().location
@@ -14,7 +16,7 @@ param location string = resourceGroup().location
 @description('Name of the dashboard resource.')
 param name string = 'claude-ccu-billing-audit'
 
-@description('Dashboard JSON with the audit workspace and the workbook link filled in.')
+@description('Dashboard JSON with its placeholders filled in.')
 param serializedData string
 
 @description('Tags shown for the dashboard in Dashboards with Grafana, separated by commas. Azure Monitor reads them from the Azure tag GrafanaDashboardTags, not from the dashboard JSON.')

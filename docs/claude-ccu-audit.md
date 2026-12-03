@@ -1,5 +1,11 @@
 # Claude (CCU) audit: is the negotiated discount on the bill?
 
+> **Part of the [Foundry billing audit](billing-audit.md).** This is its Claude segment. Claude is
+> billed in CCU, not tokens, so it has its own method, its own workbook tab, **Claude (CCU)**, and
+> its own dashboard, **Claude (CCU) billing audit**. Azure OpenAI and the other models billed in
+> tokens are audited against Foundry's per-request logs on the workbook's other tabs and in the
+> dashboard **Foundry billing audit: Azure OpenAI and other models**.
+
 Procurement negotiates a discount on Claude in Microsoft Foundry. Finance then receives an invoice
 that shows Claude Consumption Units (CCU) and no discount line. This audit answers the question in
 between: **for the tokens we used, did we pay the contracted price?** It runs every day, per UTC
@@ -151,19 +157,85 @@ so both views leave out today and yesterday.
 
 ## The workbook tab
 
-Open **Azure Monitor > Workbooks > Foundry billing audit > Claude (CCU)**. From top to bottom:
+**Claude (CCU)** is one of the seven tabs of the **Foundry billing audit** workbook. Open **Azure
+Monitor > Workbooks > Foundry billing audit** and select **Claude (CCU)**.
 
-- **Parameters:** Period, Contracted discount (`model=percent` pairs, for example
-  `claude-opus-5-5=20`; `*=20` for every model not listed), Tolerance (points), Deployment types,
-  Rate history, and the Claude list rates in a collapsed group.
-- **Status tiles:** UTC days, Foundry resources, token metrics and bill copied, list rates read,
-  completeness. Read these first.
-- **Headline tiles:** billed CCU (all), compared share, expected CCU at list, effective discount,
-  contracted discount, difference and verdict.
-- **The main table**, one row per model, token type and deployment type; select a row to see it by
-  UTC day.
-- **Charts** of expected against billed CCU and of the gap against the contract, per UTC day.
-- **Largest gaps**, **days billed without a model**, **not comparable**, and **data checks**.
+![The Claude (CCU) tab of the Foundry billing audit workbook: its parameters, the readiness tiles and the headline tiles](images/claude-ccu-workbook-overview.png)
+
+*The Claude (CCU) tab: its controls, and the readiness and headline tiles. A masked
+real capture from a non-production tenant: billing, token and CCU figures, identifiers and most
+counts are blurred; dates and statuses are real, and so are the UTC day count and the rows not
+compared in the Completeness note.*
+
+**1. Check the scope and the tab's own parameters.** The parameters at the top of the workbook set
+the scope: **Subscriptions** for the lists, **Audit workspace** for the copied tables, and **Foundry
+resources** for the resources to audit. The tab reads only the copied tables in the audit workspace,
+so **Foundry logs workspaces** doesn't change it. Its own parameters are separate from the
+request-level tabs' **Audit window** (default 30 days) and **Tolerance (%)**:
+
+| Parameter | Default | What it takes |
+|---|---|---|
+| **Period** | Last 30 days | 7, 30, 60 or 90 days, or a custom range, in whole UTC days. Today and yesterday are always left out |
+| **Contracted discount** | `none` | `model=percent` pairs separated by commas, for example `claude-opus-5-5=20, claude-sonnet-5=15`; `*=20` for every model not listed; `none` for no discount |
+| **Tolerance (points)** | 2 | 0.5, 1, 2 or 5 percentage points |
+| **Deployment types** | `none` | Only for deployments deleted before the first copy recorded their type: `deployment=GlobalStandard` or `deployment=DataZoneStandard`, separated by commas |
+| **Rate history** | *Earlier days: use the rates as read* | Or *Earlier days: No rate* |
+
+**2. Read the six readiness tiles first:** **UTC days**, **Foundry resources**, **Token metrics
+copied**, **Claude's bill copied**, **List rates read** and **Completeness**. The two copy tiles give
+the last copy, in UTC, in their notes. **List rates read** says *Assumed* when earlier days use the
+rates as read. **Completeness** reads *Complete* or *Incomplete*, and its note counts the rows not
+compared and the days excluded.
+
+**3. Read the six headline tiles:** **Billed Claude CCU, all**, **Compared**, **Expected CCU at
+list**, **Effective discount**, **Contracted discount** and **Difference vs list (points)**, which
+becomes **Difference (points)** once a contracted discount is entered. The verdict is inside the
+Difference tile: *Within tolerance*, *Investigate*, *Not assessed* or *Nothing billed*. The
+**Compared** tile gives the share of billed CCU in compared rows, and its note counts the rows and
+days not compared.
+
+**4. Select a row.** The main table, **Expected at list against billed CCU, per model, token type
+and deployment type**, has one row per model, token type and deployment type. Selecting a row
+exports it as `ClaudeRow` and shows **The selected row, by UTC day** underneath. The two charts keep
+the whole compared scope, whatever you select: **Expected CCU at list against billed CCU, per UTC
+day** and **Billed minus expected at the contracted discount, per UTC day**. When no row is
+compared in the period, a note replaces them. Statuses show as icons in the tables.
+
+![A selected row of the Claude (CCU) tab: the main table, the selected row by UTC day, and the two charts](images/claude-ccu-workbook-selected-row.png)
+
+*The selected row (claude-opus-5-5, Cache write (5 min), GlobalStandard) by UTC day, under the
+main table and above the two charts. One day reads Billed below list (investigate) and the other
+days are at list: a row's period status doesn't tell you every day's. A masked real capture from a
+non-production tenant.*
+
+**5. Enter the contract.** Set **Contracted discount**, for example `*=20` for 20% on every model.
+The **Contracted discount** tile shows it, weighted by list value, and the last tile becomes
+**Difference (points)**: effective minus contracted. If the bill is at list, that's about −20
+points, the verdict reads *Investigate* and the rows read *Discount differs*; rows billed at the
+contracted rate read *Discount as contracted*. To reset, set it back to `none`.
+
+![The Claude (CCU) tab with Contracted discount set to *=20](images/claude-ccu-workbook-contract20.png)
+
+*The same tab with **Contracted discount** set to `*=20`. A masked real capture from a
+non-production tenant.*
+
+**6. Explain the differences**, below the charts:
+
+- **Largest gaps against the contract, per day (day-boundary shifts rank last)**: the days to raise
+  with support.
+- **Days billed without a model, per resource group**: older bills from Azure Marketplace
+  resources, compared as totals.
+- **Not comparable with token metrics**: usage that isn't tokens, bills without a deployment tag,
+  and per-model plans billed per token.
+- **Data checks for the Claude (CCU) tab**: copies, coverage, rates and deployment types per
+  source.
+
+**7. Check the list rates.** The collapsed group **Anthropic's list rates used (select to expand)**
+shows the rates the tab uses, read-only. The parameter that holds them, **Claude list rates**, is
+hidden while you read the workbook: changing a rate means a maintainer selects **Edit**, changes it
+and saves the workbook, which needs write access to it. A rerun of the deploy script replaces the
+workbook with the repository's template
+([implementation guide](billing-audit-implementation-guide.md#option-a-the-deploy-script-recommended)).
 
 ## The dashboard with Grafana
 
@@ -173,7 +245,9 @@ one-screen view.
 ![The Claude (CCU) dashboard in Azure Monitor dashboards with Grafana: a real capture from a non-production tenant, billing values masked](images/claude-ccu-dashboard-overview.png)
 
 *A real capture from a non-production tenant, light theme, with billing values masked; the dates,
-statuses and chart shapes are real. The worked examples on this page are synthetic.*
+statuses and chart shapes are real. It was captured before the links bar gained its link to the
+dashboard for Azure OpenAI and other models, so it shows only the workbook link. The worked
+examples on this page are synthetic.*
 
 - **What it is:** a `Microsoft.Dashboard/dashboards` resource in your resource group. Dashboards
   with Grafana are generally available and have no cost for the Grafana experience; the queries are
@@ -181,18 +255,27 @@ statuses and chart shapes are real. The worked examples on this page are synthet
   ([overview](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview),
   [GA announcement](https://techcommunity.microsoft.com/blog/azureobservabilityblog/announcing-general-availability-azure-monitor-dashboards-with-grafana/4468972)).
   No Azure Managed Grafana instance is involved.
-- **Deploy:** `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` deploys
-  [`grafana-dashboard.bicep`](../billing-audit/grafana-dashboard.bicep) after `main.bicep`, with
-  [`grafana/claude-ccu-dashboard.json`](../billing-audit/grafana/claude-ccu-dashboard.json) and its
-  audit workspace and workbook link filled in. *Observed, not documented (2026-12-03): the
-  Microsoft.Dashboard provider offers API version 2026-09-01 for dashboards and dashboard
-  definitions; the template uses it.*
+- **Deploy:** `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` deploys both billing audit
+  dashboards after `main.bicep`, each with
+  [`grafana-dashboard.bicep`](../billing-audit/grafana-dashboard.bicep). This one is
+  [`grafana/claude-ccu-dashboard.json`](../billing-audit/grafana/claude-ccu-dashboard.json), with its
+  audit workspace, the workbook link and the link to the request-level dashboard filled in.
+  *Observed, not documented (2026-12-03): the Microsoft.Dashboard provider offers API version
+  2026-09-01 for dashboards and dashboard definitions; the template uses it.*
+- **Links:** a links bar at the top opens **Foundry billing audit: Azure OpenAI and other models**,
+  the request-level dashboard for the models billed in tokens, and the **Foundry billing audit
+  workbook**. Each opens in a new browser tab, through the Azure portal. Nothing is carried across:
+  each view keeps its own time range and controls.
 - **Who can see it:** panels run as the person viewing them, with no service identity
   ([Copy to Managed Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-copy-to-managed-grafana)).
-  Viewers need **Reader** on the dashboard and read access to the audit workspace, for example
-  **Log Analytics Reader** or **Monitoring Reader**; editing needs **Contributor**
-  ([Use dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards),
-  [workspace access](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access)).
+  Viewers need **Reader** on the dashboard and
+  [**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac)
+  (or **Monitoring Reader**, which the
+  [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)
+  name) on the audit workspace; editing needs **Contributor**
+  ([Use dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards)).
+  It reads only its tables in the audit workspace: its **Foundry resources** list comes from the
+  copied tables, not Azure Resource Graph, and it doesn't query the Foundry logs workspaces.
 - **Find it:** **Azure Monitor > Dashboards with Grafana**, tagged *Claude*, *CCU* and *Billing
   audit*. The gallery reads tags from the Azure tag `GrafanaDashboardTags`, which the template sets
   ([Use dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards)).
@@ -226,6 +309,27 @@ Not supported in dashboards with Grafana, so not used here: alerts, reports, lib
 snapshots and playlists
 ([overview](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview)).
 
+## Workbook or dashboard
+
+Both views compute the same numbers from the same copied tables, and both have the contract,
+tolerance, deployment types, rate history, the exceptions and the data checks. They differ in how
+you open, scope and navigate them:
+
+| | Workbook: **Claude (CCU)** tab | Dashboard: **Claude (CCU) billing audit** |
+|---|---|---|
+| **Open it** | **Azure Monitor > Workbooks > Foundry billing audit > Claude (CCU)** | **Azure Monitor > Dashboards with Grafana > claude-ccu-billing-audit > Open Dashboard with Grafana**, or the links bar of the request-level dashboard |
+| **Period** | The tab's **Period**, default 30 days, separate from the workbook's **Audit window** | The dashboard's time range, default **Last 30 days**, in UTC |
+| **Foundry resources** | The workbook's **Foundry resources** list, from Azure Resource Graph: the resources the viewer can read | The resources with copied token metrics or deployments in the audit workspace |
+| **Contract, tolerance, deployment types, rate history** | Parameters on the tab | Variables at the top, with the same names and entries |
+| **List rates** | Read-only in **Anthropic's list rates used**. The hidden **Claude list rates** parameter holds them: **Edit**, change, save | Read-only in **Anthropic list rates used (USD per million tokens)**. The hidden `rates` variable holds them: **Edit > Settings > Variables**, change, save |
+| **Readiness and headline** | Six readiness tiles and six headline tiles. The verdict is inside the Difference tile; the rows and days not compared are in the notes | **Data readiness** and **Billed CCU and discount on compared usage**, which has a **Not compared (CCU)** tile, and a separate **Verdict** |
+| **Status by day** | Status icons in the tables | A coloured **Status by UTC day** grid, one cell per day and row, and coloured statuses in the tables |
+| **Select a row** | Select it in the main table; **The selected row, by UTC day** appears below. Until then, a one-line hint | Select the model link, **Show this row by UTC day**: it fills **Selected row**, and **By UTC day** shows that row. Clear **Selected row** to list every row |
+| **Charts** | Expected against billed, and billed minus expected at the contract, per UTC day, for the whole compared scope | The same two charts |
+| **Export** | **Export to CSV** on a grid | **Inspect > Data** on a table |
+| **Models billed in tokens** | The workbook's other tabs | The links bar: **Foundry billing audit: Azure OpenAI and other models** |
+| **Viewers need** | **Workbook Reader** (or Reader) on the workbook, **Log Analytics Reader** on the audit workspace, and read access to the Foundry resources for the list | **Reader** on the dashboard and [**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac) (or **Monitoring Reader**, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) on the audit workspace |
+
 ## Prerequisites and roles
 
 | Who | Role | Scope | Why |
@@ -233,8 +337,8 @@ snapshots and playlists
 | Copy identity (the Automation account's managed identity) | Cost Management Reader | Each subscription with Foundry resources | Read billed CCU |
 | | Monitoring Reader | Each Foundry resource | Read token metrics and deployments |
 | | Monitoring Metrics Publisher | The data collection rule | Write rows |
-| Workbook viewer | Workbook Reader (or Reader) and Log Analytics Reader | Workbook; audit workspace | Open the workbook and run its queries |
-| Dashboard viewer | Reader, and Log Analytics Reader or Monitoring Reader | Dashboard; audit workspace | Open the dashboard; panels run as the viewer |
+| Workbook viewer | Workbook Reader (or Reader); Log Analytics Reader; Reader, or other read access | Workbook; audit workspace; the Foundry resources or a scope above them | Open the workbook and run the tab's queries. The workbook's **Foundry resources** list comes from Azure Resource Graph, which returns only resources the viewer can read ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
+| Dashboard viewer | Reader, and [Log Analytics Reader](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac) (or Monitoring Reader, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) | Dashboard; audit workspace | Open the dashboard; panels run as the viewer and read only its tables in the audit workspace |
 | Deployer | Contributor, plus Owner or User Access Administrator for role assignments | Audit resource group and Foundry resources | Deploy, and give the copy identity its roles |
 
 `Deploy-FoundryBillingAudit.ps1 -CopyIdentityObjectId` gives the copy identity Monitoring Metrics
