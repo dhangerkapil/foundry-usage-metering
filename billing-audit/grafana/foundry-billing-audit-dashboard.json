@@ -5272,6 +5272,17 @@
                             "text": "Claude: billed in Claude Consumption Units (CCU), not tokens. Compare it in the Claude (CCU) billing audit dashboard (link at the top)."
                           }
                         }
+                      },
+                      {
+                        "type": "regex",
+                        "options": {
+                          "pattern": "^Claude Consumption Units \\(CCU\\), not tokens.*",
+                          "result": {
+                            "color": "#7A6F8E",
+                            "index": 1,
+                            "text": "Claude Consumption Units (CCU), not tokens: compare them with the token metrics in the Claude (CCU) billing audit dashboard (link at the top)."
+                          }
+                        }
                       }
                     ]
                   }
