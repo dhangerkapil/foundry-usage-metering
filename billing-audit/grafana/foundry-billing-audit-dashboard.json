@@ -381,7 +381,7 @@
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 24,
+        "w": 17,
         "h": 2
       },
       "options": {
@@ -389,6 +389,93 @@
         "content": "Each row compares one deployment and token type over the audit window: tokens in Foundry's per-request logs against tokens in Cost Management, then both priced at the billed rate (billed cost / billed tokens, so it already includes your discounts). **Select a row** (its resource, deployment or token type) to see it day by day."
       },
       "transparent": true
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Foundry resources in scope",
+      "gridPos": {
+        "x": 17,
+        "y": 5,
+        "w": 7,
+        "h": 2
+      },
+      "datasource": {
+        "type": "grafana-azure-monitor-datasource",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-azure-monitor-datasource",
+            "uid": "${ds}"
+          },
+          "queryType": "Azure Log Analytics",
+          "azureLogAnalytics": {
+            "query": "let n = array_length(dynamic([${foundry:singlequote}]));\nprint Scope = iff(n == 0, \"None listed: you need read access to the Foundry resources, or Azure Resource Graph is busy (reload in a minute). Every panel below is empty until resources are listed.\", strcat(n, iff(n == 1, ' Foundry resource in scope', ' Foundry resources in scope')))",
+            "resources": [
+              "$workspace"
+            ],
+            "resultFormat": "table",
+            "dashboardTime": false
+          }
+        }
+      ],
+      "description": "The Foundry resources the audit reads: those selected in Foundry resources at the top, from Azure Resource Graph. Resource Graph lists only resources you can read.",
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Scope$/"
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "wideLayout": true,
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 14
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "mappings": [
+            {
+              "type": "regex",
+              "options": {
+                "pattern": "^None listed.*",
+                "result": {
+                  "color": "#B97A12",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": null
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": 4,
