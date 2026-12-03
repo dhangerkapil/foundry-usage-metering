@@ -574,7 +574,7 @@
         "x": 0,
         "y": 13,
         "w": 24,
-        "h": 14
+        "h": 24
       },
       "datasource": {
         "type": "grafana-azure-monitor-datasource",
@@ -609,6 +609,7 @@
             "align": "auto",
             "filterable": true,
             "wrapHeaderText": true,
+            "minWidth": 70,
             "cellOptions": {
               "type": "auto"
             }
@@ -716,6 +717,10 @@
               {
                 "id": "displayName",
                 "value": "Rate per 1M"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -732,6 +737,10 @@
               {
                 "id": "displayName",
                 "value": "Logs, priced"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -748,6 +757,10 @@
               {
                 "id": "displayName",
                 "value": "Billed cost"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -764,6 +777,10 @@
               {
                 "id": "displayName",
                 "value": "Diff cost"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -972,7 +989,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 150
+                "value": 120
               }
             ]
           },
@@ -984,7 +1001,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 160
+                "value": 140
               }
             ]
           },
@@ -996,7 +1013,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 120
+                "value": 105
               }
             ]
           },
@@ -1072,7 +1089,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 90
+                "value": 80
               },
               {
                 "id": "decimals",
@@ -1091,12 +1108,108 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "LoggedTokens"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BilledTokens"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "DiffCost"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "LoggedCost"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BilledCost"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RatePer1M"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Model"
             },
             "properties": [
               {
                 "id": "custom.width",
-                "value": 150
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requests"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Source"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
               }
             ]
           },
@@ -1107,8 +1220,15 @@
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 260
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": false
+                }
+              },
+              {
+                "id": "custom.wrapText",
+                "value": false
               }
             ]
           },
@@ -1186,29 +1306,13 @@
       }
     },
     {
-      "id": 7,
-      "type": "text",
-      "title": "",
-      "gridPos": {
-        "x": 0,
-        "y": 27,
-        "w": 24,
-        "h": 1
-      },
-      "options": {
-        "mode": "markdown",
-        "content": "_Select a resource, deployment or token type in the table above to show that row by UTC day below. Clear **Selected row** at the top to reset._"
-      },
-      "transparent": true
-    },
-    {
       "id": 6,
       "type": "table",
       "title": "The selected row, by UTC day",
       "description": "The row selected in the table above, one line per UTC day. All input, diff % compares total input (uncached + cached + cache write) on that day, which separates a changed input split from missing tokens. Clear Selected row at the top, or use the link in this panel's title, to reset.",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 37,
         "w": 24,
         "h": 9
       },
@@ -1236,7 +1340,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "No row selected: select a resource, deployment or token type in the table above.",
+          "noValue": "No row selected: select a resource, deployment or token type in the table above. Clear Selected row at the top to reset.",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
@@ -1245,6 +1349,7 @@
             "align": "auto",
             "filterable": true,
             "wrapHeaderText": true,
+            "minWidth": 70,
             "cellOptions": {
               "type": "auto"
             }
@@ -1352,6 +1457,10 @@
               {
                 "id": "displayName",
                 "value": "Rate per 1M"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -1368,6 +1477,10 @@
               {
                 "id": "displayName",
                 "value": "Logs, priced"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -1384,6 +1497,10 @@
               {
                 "id": "displayName",
                 "value": "Billed cost"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -1400,6 +1517,10 @@
               {
                 "id": "displayName",
                 "value": "Diff cost"
+              },
+              {
+                "id": "unit",
+                "value": "locale"
               }
             ]
           },
@@ -1735,7 +1856,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 46,
         "w": 24,
         "h": 1
       },
@@ -1746,7 +1867,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 38,
+            "y": 47,
             "w": 24,
             "h": 2
           },
@@ -1762,7 +1883,7 @@
           "title": "Billed against Foundry logs, priced, per UTC day",
           "gridPos": {
             "x": 0,
-            "y": 40,
+            "y": 49,
             "w": 24,
             "h": 9
           },
@@ -1891,7 +2012,7 @@
           "description": "One row per UTC day, Foundry resource and deployment, all token types together. Diff % here is on cost: (logs, priced - billed cost) / billed cost. Select a day, resource or deployment to list the requests behind it below.",
           "gridPos": {
             "x": 0,
-            "y": 49,
+            "y": 58,
             "w": 24,
             "h": 12
           },
@@ -1928,6 +2049,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -2035,6 +2157,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2051,6 +2177,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2067,6 +2197,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2083,6 +2217,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2481,29 +2619,13 @@
           }
         },
         {
-          "id": 15,
-          "type": "text",
-          "title": "",
-          "gridPos": {
-            "x": 0,
-            "y": 61,
-            "w": 24,
-            "h": 1
-          },
-          "options": {
-            "mode": "markdown",
-            "content": "_Select a day, resource or deployment in the table above to list the requests behind it below. Clear **Selected day** at the top to reset._"
-          },
-          "transparent": true
-        },
-        {
           "id": 14,
           "type": "table",
           "title": "Requests behind the selected day and deployment (500 most expensive)",
           "description": "The Foundry log rows of the selected day and deployment, most expensive first, with your gateway's record where there is one. Cost at billed rate is an estimate: each token type at that deployment's billed rate in the audit window. Cost Management bills per day and deployment, not per request. Select an apim-request-id to look it up in the Requests row.",
           "gridPos": {
             "x": 0,
-            "y": 62,
+            "y": 70,
             "w": 24,
             "h": 12
           },
@@ -2531,7 +2653,7 @@
           ],
           "fieldConfig": {
             "defaults": {
-              "noValue": "No day selected: select a day, resource or deployment in the table above.",
+              "noValue": "No day selected: select a day, resource or deployment in the table above. Clear Selected day at the top to reset.",
               "color": {
                 "mode": "fixed",
                 "fixedColor": "text"
@@ -2540,6 +2662,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -2647,6 +2770,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2663,6 +2790,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2679,6 +2810,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2695,6 +2830,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -2979,6 +3118,10 @@
                   {
                     "id": "displayName",
                     "value": "Cost at billed rate"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -3048,7 +3191,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -3059,7 +3202,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 39,
+            "y": 48,
             "w": 24,
             "h": 3
           },
@@ -3075,7 +3218,7 @@
           "title": "Request window (UTC)",
           "gridPos": {
             "x": 0,
-            "y": 42,
+            "y": 51,
             "w": 7,
             "h": 4
           },
@@ -3162,7 +3305,7 @@
           "title": "Requests in the window, by result",
           "gridPos": {
             "x": 7,
-            "y": 42,
+            "y": 51,
             "w": 17,
             "h": 4
           },
@@ -3304,7 +3447,7 @@
           "description": "Your gateway's record against Foundry's logs, joined on apim-request-id, filtered by Result. Logged cached, billed steps: cached input as billed (128-token steps on GPT-5.5 and earlier when Round cached tokens is Yes); Logged cached, exact: the usage log's count. Est. cost: an estimate at each deployment's billed rate over the last 31 days; blank until the deployment is billed. Status: the gateway's HTTP status, else Foundry's.",
           "gridPos": {
             "x": 0,
-            "y": 46,
+            "y": 55,
             "w": 24,
             "h": 14
           },
@@ -3341,6 +3484,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -3448,6 +3592,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -3464,6 +3612,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -3480,6 +3632,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -3496,6 +3652,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -3980,9 +4140,9 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 60,
+            "y": 69,
             "w": 24,
-            "h": 1
+            "h": 2
           },
           "options": {
             "mode": "markdown",
@@ -3997,7 +4157,7 @@
           "description": "Your gateway's record and each Foundry log row with this apim-request-id, from the last 31 days, in every Foundry logs workspace selected at the top (the Foundry resources selection doesn't apply). Set Look up apim-request-id at the top, or select one in a requests table.",
           "gridPos": {
             "x": 0,
-            "y": 61,
+            "y": 71,
             "w": 24,
             "h": 8
           },
@@ -4034,6 +4194,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -4141,6 +4302,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4157,6 +4322,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4173,6 +4342,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4189,6 +4362,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4536,7 +4713,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 48,
         "w": 24,
         "h": 1
       },
@@ -4547,7 +4724,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 40,
+            "y": 49,
             "w": 24,
             "h": 2
           },
@@ -4564,7 +4741,7 @@
           "description": "Billed items that aren't tokens (hours, characters and other units), billed rows without a deployment tag or with a token meter the audit can't map, and logged-only or billed-only token rows. Unit and Reason are as billed or found; no token rate is calculated for other units. Claude is compared in its own dashboard.",
           "gridPos": {
             "x": 0,
-            "y": 42,
+            "y": 51,
             "w": 24,
             "h": 12
           },
@@ -4601,6 +4778,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -4708,6 +4886,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4724,6 +4906,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4740,6 +4926,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -4756,6 +4946,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5102,7 +5296,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 49,
         "w": 24,
         "h": 1
       },
@@ -5113,7 +5307,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 41,
+            "y": 50,
             "w": 24,
             "h": 2
           },
@@ -5130,7 +5324,7 @@
           "description": "Per Foundry resource in the audit window: requests in the usage log (AzureOpenAIRequestUsage) and the request log (RequestResponse), days with logs and with billing, the last copy of billed data, and your gateway's records. Times are UTC.",
           "gridPos": {
             "x": 0,
-            "y": 43,
+            "y": 52,
             "w": 24,
             "h": 8
           },
@@ -5167,6 +5361,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -5274,6 +5469,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5290,6 +5489,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5306,6 +5509,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5322,6 +5529,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5744,7 +5955,7 @@
           "description": "Every field in AzureOpenAIRequestUsage in the audit window. Used: compared with the bill. Known: not a billed quantity. Check: long-context tokens are present. NEW: not known to this audit; check whether it is billed separately.",
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 60,
             "w": 24,
             "h": 9
           },
@@ -5781,6 +5992,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -5888,6 +6100,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5904,6 +6120,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5920,6 +6140,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -5936,6 +6160,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -6243,7 +6471,7 @@
           "description": "The 50 newest copies in the last 60 days, from every subscription copied into the audit workspace, whatever the time range. The audit uses the latest copy of each day.",
           "gridPos": {
             "x": 0,
-            "y": 60,
+            "y": 69,
             "w": 24,
             "h": 8
           },
@@ -6280,6 +6508,7 @@
                 "align": "auto",
                 "filterable": true,
                 "wrapHeaderText": true,
+                "minWidth": 70,
                 "cellOptions": {
                   "type": "auto"
                 }
@@ -6387,6 +6616,10 @@
                   {
                     "id": "displayName",
                     "value": "Rate per 1M"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -6403,6 +6636,10 @@
                   {
                     "id": "displayName",
                     "value": "Logs, priced"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -6419,6 +6656,10 @@
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -6435,6 +6676,10 @@
                   {
                     "id": "displayName",
                     "value": "Diff cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
                   }
                 ]
               },
@@ -6770,7 +7015,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 50,
         "w": 24,
         "h": 1
       },
@@ -6781,7 +7026,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 42,
+            "y": 51,
             "w": 24,
             "h": 26
           },
