@@ -940,11 +940,31 @@ selected row** or **Clear the selected day**. Empty **Look up apim-request-id** 
 
 *The **Requests** row. Masked real capture from a non-production tenant.*
 
-**The other rows** hold the same tables as the workbook's tabs: **Not comparable with token logs**,
-and on **Data checks**, **Sources per Foundry resource**, **Fields in Foundry's usage log (watch for
-new token fields)** and **Copies of billed data from Cost Management**. Statuses are coloured
-rather than shown as icons ([the colours](billing-audit.md#where-the-two-surfaces-differ)); there is
-no red or green.
+**The other rows** hold the same tables as the workbook's tabs. Statuses are coloured rather than
+shown as icons ([the colours](billing-audit.md#where-the-two-surfaces-differ)); there is no red or
+green.
+
+- **Not comparable** holds **Not comparable with token logs**: billed items that aren't tokens
+  (seconds, hours, characters and other units), billed rows without a deployment tag, and logged-only
+  or billed-only token rows, each with its **Unit** and **Reason**. Claude rows, when they appear
+  here, point to the Claude (CCU) dashboard (link at the top), where Claude is compared.
+
+  ![The Not comparable row of the request-level dashboard: Not comparable with token logs, with its Meter, Unit and Reason columns](images/billing-audit-dashboard-not-comparable.png)
+
+  *The **Not comparable** row. Masked real capture from a non-production tenant: resource names,
+  quantities, costs and day counts are blurred; deployments, meters, units and reasons are real.*
+
+- **Data checks** holds **Sources per Foundry resource** (the **Check** column, requests in the
+  usage and request logs, days with logs and with billing, **Last log (UTC)**, **Last copy (UTC)**
+  and gateway records), **Fields in Foundry's usage log (watch for new token fields)**, with *NEW*
+  and *Check* rows first, and **Copies of billed data from Cost Management**. Unlike the workbook,
+  which shows times in the portal's time zone, the dashboard shows them in UTC.
+
+  ![The Data checks row of the request-level dashboard: Sources per Foundry resource, Fields in Foundry's usage log, and Copies of billed data from Cost Management](images/billing-audit-dashboard-data-checks.png)
+
+  *The **Data checks** row. Masked real capture from a non-production tenant: resource names,
+  subscription and run IDs, counts and costs are blurred; checks, field names, statuses, dates and
+  times are real.*
 
 **Who can use it.** **Reader** on the dashboard;
 [**Log Analytics Reader**](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required)
