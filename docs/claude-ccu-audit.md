@@ -171,7 +171,7 @@ compared in the Completeness note.*
 the scope: **Subscriptions** for the lists, **Audit workspace** for the copied tables, and **Foundry
 resources** for the resources to audit. The tab reads only the copied tables in the audit workspace,
 so **Foundry logs workspaces** doesn't change it. Its own parameters are separate from the
-request-level tabs' **Audit window** (default 7 days) and **Tolerance (%)**:
+request-level tabs' **Audit window** (default 30 days) and **Tolerance (%)**:
 
 | Parameter | Default | What it takes |
 |---|---|---|

@@ -661,7 +661,7 @@ one row per resource, and the **Check** column must say **OK**.
 
 | Check says | What it means | What to do |
 |---|---|---|
-| **OK** | Billed data is copied for every day of the window, and the resource has Foundry logs. It doesn't need a log on every day | Compare **Days with logs** with **Days in window**, and read **Last log**, for gaps in the logs |
+| **OK** | Billed data is copied for every day of the window, and the resource has Foundry logs. It doesn't need a log on every day, and request-log requests can be management or list calls without tokens | Compare **Days with logs** with **Days in window**, and read **Last log**, for gaps in the logs |
 | *No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.* | No copy has run for the subscription | Run the copy ([Part 3](#part-3-copy-billed-usage-from-cost-management)) |
 | *Billed data copied for N of M days. Run the copy for the missing days.* | Some days in the window were never copied | Run the copy with `-From` and `-To` covering the missing days |
 | *Billed but no Foundry logs: check the diagnostic setting and the Foundry logs workspaces.* | Usage was billed, but none of the selected logs workspaces has its logs | Check the diagnostic setting, and add its workspace to **Foundry logs workspaces** |
@@ -695,6 +695,11 @@ The tiles:
 | **Difference** | Priced logs minus billed cost, and as a percentage of billed |
 | **Within tolerance** | Rows that match, out of all rows |
 | **Investigate** | Rows to look into. The note counts rows with an explained status. |
+
+With no logged or billed tokens in the window for the selected resources, the tiles say *Nothing to
+audit* and *n/a* instead of zeros, the note under **Billed** still names the UTC days, and the
+summary asks for a longer or earlier window. Foundry resources in scope don't mean the window has
+usage.
 
 The grid, **Logged against billed, per deployment and token type**, has one row per Foundry
 resource, deployment and token type. The token types are **Input** (uncached input),
@@ -952,7 +957,8 @@ green.
   ![The Not comparable row of the request-level dashboard: Not comparable with token logs, with its Meter, Unit and Reason columns](images/billing-audit-dashboard-not-comparable.png)
 
   *The **Not comparable** row. Masked real capture from a non-production tenant: resource names,
-  quantities, costs and day counts are blurred; deployments, meters, units and reasons are real.*
+  quantities, costs and day counts are blurred; deployments, meters, reasons and most units are
+  real.*
 
 - **Data checks** holds **Sources per Foundry resource** (the **Check** column, requests in the
   usage and request logs, days with logs and with billing, **Last log (UTC)**, **Last copy (UTC)**

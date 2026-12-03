@@ -470,9 +470,9 @@ dashboard copy differs from the workbook query. Two small panels have queries of
 resource scope could otherwise pass for a clean audit. The tiles' notes reuse the tiles' result
 through Grafana's Dashboard data source, with no second query.
 
-**REJECTED: one combined dashboard**, because the general audit window (7 days) and the Claude
-period (30 days) would share one time picker, about 30 heavy queries would load at once, and the
-Claude panels would have to change.
+**REJECTED: one combined dashboard**, because the general audit window and the Claude period are
+separate controls that can differ, and they would share one time picker; about 30 heavy queries
+would load at once; and the Claude panels would have to change.
 
 **REJECTED: Grafana tabs (dashboard schema v2)**, because we found nothing that documents them for
 Azure Monitor dashboards with Grafana, and the deployment uses the classic dashboard JSON that is
