@@ -419,16 +419,22 @@ It reads `InputTokens`, `OutputTokens` and the three Anthropic cache metrics,
 `cacheReadInputTokens`, `ephemeral5mInputTokens` and `ephemeral1hInputTokens`
 ([Learn](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-metrics)).
 It then prints each deployment's totals, the deployments with no tokens and the days with none.
-It changes nothing: Reader or Monitoring Reader on the resources is enough. Parameters and
+It changes nothing: Reader or Monitoring Reader on the resources is enough. It runs with
+PowerShell 7.5 or later and the Azure CLI. Parameters and
 columns: [script reference](docs/billing-audit-implementation-guide.md#export-foundrytokenmetricsps1).
 
 - **Observed, not documented (2026-12-02):** a request that starts before the 93-day edge has
   its start moved to the edge, for example to 20:58 UTC, and **every daily bucket in that
   request moves with it**. The script starts at the oldest whole UTC day, so 93 days gives 92,
   and asks again from midnight if Azure Monitor trims a window anyway.
-- **Verified 2026-12-02** in a test tenant and a non-production tenant: for every resource, day
-  and metric, the CSV rows added up exactly to an unsplit query of the same metric (1,858 totals
-  across 9 resources), so the split loses nothing.
+- **Verified 2026-12-02, and again 2026-12-03,** in a test tenant and a non-production tenant:
+  for every resource, day and metric, the CSV rows added up exactly to an unsplit query of the
+  same metric (on 2026-12-03, all 461 non-zero daily totals across 14 resources), so the split
+  loses nothing. Both tenants' resource lists came back in four pages, which is why the script
+  follows `nextLink`.
+- **Verified 2026-12-03 against test calls:** for three small Claude deployments, the CSV's
+  rows for 2026-12-02 matched, to the token, the `usage` block of every call made to them that
+  day: `input_tokens`, `output_tokens`, `cache_read_input_tokens` and both cache-write types.
 
 ### Useful metrics beyond the obvious three
 

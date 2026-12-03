@@ -23,8 +23,8 @@
     prints each deployment's totals, the deployments with no tokens in the window, and the days on
     which a resource recorded no tokens at all.
 
-    Run it locally with PowerShell 7 and the Azure CLI ('az login'). The identity needs Reader, or
-    Monitoring Reader, on the Foundry resources.
+    Run it locally with PowerShell 7.5 or later and the Azure CLI ('az login'). The identity needs
+    Reader, or Monitoring Reader, on the Foundry resources.
 
 .PARAMETER SubscriptionId
     Subscriptions to read every Foundry resource from: one ID, or several separated by commas.
