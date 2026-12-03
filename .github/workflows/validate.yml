@@ -83,6 +83,35 @@ jobs:
           }
           if ($bad) { exit 1 }
 
+      - name: Grafana dashboards build with values
+        shell: pwsh
+        run: |
+          # Build-GrafanaDashboard.ps1 must fill in every placeholder that Deploy-FoundryBillingAudit.ps1 fills in.
+          $s = '00000000-0000-0000-0000-000000000000'
+          $ws = "/subscriptions/$s/resourceGroups/rg-audit/providers/Microsoft.OperationalInsights/workspaces/law-audit"
+          $logs = "/subscriptions/$s/resourceGroups/rg-logs/providers/Microsoft.OperationalInsights/workspaces/law-logs"
+          $wb = "/subscriptions/$s/resourceGroups/rg-audit/providers/Microsoft.Insights/workbooks/11111111-1111-1111-1111-111111111111"
+          $out = Join-Path ([IO.Path]::GetTempPath()) 'grafana-build'
+          $built = ./billing-audit/Build-GrafanaDashboard.ps1 -SubscriptionId $s -ResourceGroup rg-audit -TenantId $s -WorkspaceResourceId $ws `
+            -LogsWorkspaceResourceId $logs -FoundrySubscriptionId $s -FoundryLocation 'West Europe' -WorkbookResourceId $wb -OutputFolder $out
+          $bad = 0
+          foreach ($b in $built) {
+            $raw = Get-Content -Raw $b.File
+            $left = @([regex]::Matches($raw, '__[A-Z][A-Z_]+__') | ForEach-Object Value | Select-Object -Unique)
+            if ($left) { $bad++; Write-Host "::error::$($b.Dashboard) still has placeholder(s) $($left -join ', ')." }
+            $d = $raw | ConvertFrom-Json -Depth 100
+            if (($d.templating.list | Where-Object name -eq 'workspace').query -ne $ws) { $bad++; Write-Host "::error::$($b.Dashboard): the workspace variable isn't the audit workspace." }
+            $p = Get-Content -Raw $b.ParametersFile | ConvertFrom-Json -Depth 20
+            if ($p.parameters.serializedData.value -cne $raw -or $p.parameters.name.value -ne $b.Dashboard) { $bad++; Write-Host "::error::$($b.Dashboard): the parameters file doesn't carry the same dashboard." }
+            Write-Host "$($b.Dashboard): built, $($raw.Length) characters."
+          }
+          $audit = Get-Content -Raw (Join-Path $out 'foundry-billing-audit.json') | ConvertFrom-Json -Depth 100
+          $logsVar = ($audit.templating.list | Where-Object name -eq 'logs').query
+          if ($logsVar -ne "law-logs : workspace('$logs').AzureDiagnostics") { $bad++; Write-Host "::error::The logs variable is '$logsVar'." }
+          $foundry = ($audit.templating.list | Where-Object name -eq 'foundry').query.azureResourceGraph.query
+          if ($foundry -notmatch "and location in~ \('westeurope'\) \| project id") { $bad++; Write-Host "::error::The Foundry resources filter is missing: $foundry" }
+          if ($bad) { exit 1 }
+
       - name: Grafana dashboard matches the workbook
         shell: pwsh
         run: |

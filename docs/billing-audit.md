@@ -53,6 +53,7 @@ See [What we verified](#what-we-verified).
 
 - [What "request level" can and can't mean here](#what-request-level-can-and-cant-mean-here)
 - [How it works](#how-it-works)
+  - [What needs Foundry's diagnostic setting](#what-needs-foundrys-diagnostic-setting)
 - [Set it up](#set-it-up)
 - [Read it in the workbook or in Grafana](#read-it-in-the-workbook-or-in-grafana)
 - [Design choices, and what we rejected](#design-choices-and-what-we-rejected)
@@ -126,10 +127,29 @@ The chain shows where a gap comes from:
 against Microsoft's bill. The gateway record is your own count, taken from each response as it
 came back.
 
+### What needs Foundry's diagnostic setting
+
+Foundry's per-request logs reach a workspace only through a diagnostic setting
+([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#logs)).
+Azure Monitor collects Foundry's token metrics with no configuration
+([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#metrics)).
+So only the views that read the logs need the setting:
+
+| View | Needs the diagnostic setting? | Why |
+|---|---|---|
+| Workbook tabs **Audit summary**, **Daily** and **Requests**, and the same rows of the dashboard **Foundry billing audit: Azure OpenAI and other models** | **Yes** | They compare each request's logged tokens, from `AzureDiagnostics`, with the bill and with your gateway's records |
+| Workbook tab **Not comparable**, and the dashboard's row | Partly | Rows that come from the bill show without the logs; rows that come from the logs need them |
+| Workbook tab **Claude (CCU)** and the dashboard **Claude (CCU) billing audit** | No | They read token metrics, deployments and billed CCU, which the daily copy writes to the audit workspace |
+| Workbook tab **Data checks**, and the dashboard's row | Partly | **Fields in Foundry's usage log** needs the logs. **Sources per Foundry resource** reads them too, but works without them and flags a resource that's billed but has no logs. **Copies of billed data from Cost Management** doesn't read them |
+
+The full tables, item by item, with what you see without the setting, are in the
+[implementation guide](billing-audit-implementation-guide.md#what-needs-foundrys-diagnostic-setting-and-what-doesnt).
+
 ## Set it up
 
 Follow the [implementation guide](billing-audit-implementation-guide.md). It deploys the audit
-for Foundry resources in any subscription, resource group and region (Part 1), copies billed
+for Foundry resources in any subscription, resource group and region (Part 1), adds the workbook
+or the two dashboards by hand, for example from your own pipeline (Part 2), copies billed
 usage every day (Part 3), sends your gateway's records (Part 4), explains each workbook tab and the
 two dashboards with Grafana (Part 5) and audits a closed month (Part 6). It also lists every role,
 script parameter and known problem.
@@ -359,6 +379,14 @@ record can be ingested more than once.
 **Rejected: the request log for every model.** It missed 0% to 1.6% of billed tokens and doesn't
 split cached input
 ([guide](request-level-metering.md#what-adds-up-and-what-doesnt)).
+
+**REJECTED: Azure Monitor token metrics instead of the logs, which would need no diagnostic
+setting,** because metrics are totals with no request ID: they can't be joined to your gateway's
+records or list the requests behind a day, and on the OpenAI path they fold cached input into
+`InputTokens` while the cache metric stays `0`
+([measured](../README.md#2-cache-tokens-move-in-opposite-directions-by-publisher)). The
+[Claude (CCU) audit](claude-ccu-audit.md) does use the metrics: it needs only daily totals, and
+Claude's metrics split cache reads and writes.
 
 ### Copy billed data into the workspace once a day
 
@@ -695,6 +723,7 @@ To remove the audit, follow
 
 ## Sources
 
+- [Monitor model deployments in Microsoft Foundry Models: logs](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#logs) and [metrics](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#metrics): resource logs must be routed with a diagnostic setting before you can keep or query them; Azure Monitor collects the metrics with no configuration (checked 2026-12-03)
 - [Logs Ingestion API in Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview): custom tables, data collection rules, stream names, Monitoring Metrics Publisher; the rule's region must match the workspace's (*Live*, updated 2026-10-15)
 - [Azure Workbooks data sources](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-data-sources): ARM POST, paging only for GET (*Live*, 2026-04-02)
 - [Workbooks and Resource Manager templates](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-automate): `sourceId` "Azure Monitor" puts a workbook in the Monitor gallery (*Live*, 2026-04-02)
