@@ -44,38 +44,77 @@ jobs:
           $queries = @($wb | ConvertTo-Json -Depth 100 | Select-String -Pattern '"query":' -AllMatches).Matches.Count
           Write-Host "Workbook parsed: $queries queries."
 
-      - name: Grafana dashboard loads
+      - name: Grafana dashboards load
         shell: pwsh
         run: |
           # One malformed override stops the whole dashboard loading in Azure Monitor dashboards with Grafana.
-          $path = 'billing-audit/grafana/claude-ccu-dashboard.json'
-          $raw = Get-Content -Raw $path
-          $d = $raw | ConvertFrom-Json -Depth 100
-          foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__') {
-            if (-not $raw.Contains($placeholder)) { Write-Host "::error file=$path::Placeholder $placeholder is missing; Deploy-FoundryBillingAudit.ps1 fills it in."; exit 1 }
+          # Deploy-FoundryBillingAudit.ps1 fills in the placeholders.
+          $dashboards = [ordered]@{
+            'billing-audit/grafana/foundry-billing-audit-dashboard.json' = @('__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_RESOURCES__', '__LOGS_WORKSPACES__')
+            'billing-audit/grafana/claude-ccu-dashboard.json'           = @('__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__AUDIT_DASHBOARD_URL__')
           }
-          $panels = @($d.panels) + @($d.panels | Where-Object { $_.type -eq 'row' } | ForEach-Object { $_.panels })
           $bad = 0
-          foreach ($p in $panels | Where-Object { $_.PSObject.Properties['fieldConfig'] }) {
-            if ($p.fieldConfig.defaults.PSObject.Properties['mappings'] -and $p.fieldConfig.defaults.mappings -isnot [array]) {
-              $bad++; Write-Host "::error file=$path::Panel $($p.id) ('$($p.title)'): defaults.mappings must be an array."
+          foreach ($path in $dashboards.Keys) {
+            $raw = Get-Content -Raw $path
+            $d = $raw | ConvertFrom-Json -Depth 100
+            foreach ($placeholder in $dashboards[$path]) {
+              if (-not $raw.Contains($placeholder)) { $bad++; Write-Host "::error file=$path::Placeholder $placeholder is missing." }
             }
-            $i = 0
-            foreach ($o in @($p.fieldConfig.overrides)) {
-              if ($null -eq $o -or -not $o.matcher -or -not $o.matcher.id -or $null -eq $o.properties) {
-                $bad++; Write-Host "::error file=$path::Panel $($p.id) ('$($p.title)'), override ${i}: null or no matcher/properties."
+            $panels = @($d.panels) + @($d.panels | Where-Object { $_.type -eq 'row' } | ForEach-Object { $_.panels })
+            foreach ($p in $panels | Where-Object { $_.PSObject.Properties['fieldConfig'] }) {
+              if ($p.fieldConfig.defaults.PSObject.Properties['mappings'] -and $p.fieldConfig.defaults.mappings -isnot [array]) {
+                $bad++; Write-Host "::error file=$path::Panel $($p.id) ('$($p.title)'): defaults.mappings must be an array."
               }
-              else {
-                foreach ($prop in @($o.properties | Where-Object { $_.id -eq 'mappings' })) {
-                  if ($prop.value -isnot [array]) { $bad++; Write-Host "::error file=$path::Panel $($p.id), override ${i}: mappings must be an array." }
+              $i = 0
+              foreach ($o in @($p.fieldConfig.overrides)) {
+                if ($null -eq $o -or -not $o.matcher -or -not $o.matcher.id -or $null -eq $o.properties) {
+                  $bad++; Write-Host "::error file=$path::Panel $($p.id) ('$($p.title)'), override ${i}: null or no matcher/properties."
                 }
+                else {
+                  foreach ($prop in @($o.properties | Where-Object { $_.id -eq 'mappings' })) {
+                    if ($prop.value -isnot [array]) { $bad++; Write-Host "::error file=$path::Panel $($p.id), override ${i}: mappings must be an array." }
+                  }
+                }
+                $i++
               }
-              $i++
             }
+            $queries = @($panels | ForEach-Object { $_.targets } | Where-Object { $_ }).Count
+            Write-Host "$path parsed: $($panels.Count) panels, $queries queries."
           }
           if ($bad) { exit 1 }
-          $queries = @($panels | ForEach-Object { $_.targets } | Where-Object { $_ }).Count
-          Write-Host "Dashboard parsed: $($panels.Count) panels, $queries queries."
+
+      - name: Grafana dashboard matches the workbook
+        shell: pwsh
+        run: |
+          # The request-level dashboard runs the workbook's own queries, with its parameters as dashboard variables.
+          $path = 'billing-audit/grafana/foundry-billing-audit-dashboard.json'
+          $conversions = [ordered]@{
+            "workspace('{LogsWorkspace}').AzureDiagnostics" = 'union ${logs:csv}'
+            '{AuditWindow:start}' = '$__timeFrom()'; '{AuditWindow:end}' = '$__timeTo()'
+            '{RequestWindow:start}' = 'iff(isempty(''${requestfrom}''), iff(isempty(''${requestto}''), now(), todatetime(''${requestto}'')) - ${requesthours} * 1h, todatetime(''${requestfrom}''))'
+            '{RequestWindow:end}' = 'iff(isempty(''${requestto}''), now(), todatetime(''${requestto}''))'
+            '{FoundryResources}' = '${foundry:singlequote}'; '{Tolerance}' = '${tolerance}'; '{MinDollars}' = '${mindollars}'
+            '{CacheRounding}' = '${cacherounding}'; '{SummaryRow}' = '${summaryrow}'; '{DayRow}' = '${dayrow}'
+            '{RequestResult}' = '${result}'; '{RequestId}' = '${requestid}'
+          }
+          $wb = Get-Content -Raw billing-audit/foundry-billing-audit.workbook | ConvertFrom-Json -Depth 100
+          $items = @{}
+          function Walk($list) { foreach ($it in $list) { if ($it.name) { $items[$it.name] = $it }; if ($it.type -eq 12) { Walk $it.content.items } } }
+          Walk $wb.items
+          $d = Get-Content -Raw $path | ConvertFrom-Json -Depth 100
+          $panels = @($d.panels) + @($d.panels | Where-Object { $_.type -eq 'row' } | ForEach-Object { $_.panels })
+          # Every query is a workbook query, except the panel that shows the request window the Requests row uses.
+          $dashboardQueries = @($panels | Where-Object { $_.PSObject.Properties['targets'] -and $_.title -ne 'Request window (UTC)' } | ForEach-Object { $_.targets[0].azureLogAnalytics.query })
+          $names = 'tiles', 'summary', 'selected daily', 'daily chart', 'daily grid', 'day requests', 'request counts', 'requests', 'lookup', 'not comparable', 'coverage', 'fields', 'copy runs'
+          $bad = 0
+          foreach ($n in $names) {
+            $k = $items["query - $n"].content.query.Replace("`r`n", "`n")
+            foreach ($e in $conversions.GetEnumerator()) { $k = $k.Replace($e.Key, $e.Value) }
+            if ($dashboardQueries -cnotcontains $k) { $bad++; Write-Host "::error file=$path::The dashboard's copy of workbook query '$n' differs from the workbook. Rebuild the dashboard from the workbook." }
+          }
+          if ($dashboardQueries.Count -ne $names.Count) { $bad++; Write-Host "::error file=$path::Expected $($names.Count) queries, found $($dashboardQueries.Count)." }
+          if ($bad) { exit 1 }
+          Write-Host "All $($names.Count) request-level queries match the workbook."
 
       - name: Relative Markdown links resolve
         shell: pwsh

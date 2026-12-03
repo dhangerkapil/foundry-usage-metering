@@ -22,12 +22,20 @@
   },
   "links": [
     {
+      "title": "Foundry billing audit: Azure OpenAI and other models",
+      "type": "link",
+      "url": "__AUDIT_DASHBOARD_URL__",
+      "targetBlank": true,
+      "icon": "dashboard",
+      "tooltip": "Models billed in tokens, in their own dashboard"
+    },
+    {
       "title": "Foundry billing audit workbook",
       "type": "link",
       "url": "__WORKBOOK_URL__",
       "targetBlank": true,
       "icon": "external link",
-      "tooltip": "The same audit, with the request-level tabs"
+      "tooltip": "The same audit in a workbook, with the request-level tabs"
     }
   ],
   "templating": {
@@ -550,7 +558,7 @@
       "id": 3,
       "type": "stat",
       "title": "Billed CCU and discount on compared usage",
-      "description": "Billed Claude CCU: every Claude CCU row Cost Management billed in the period ($0.01 per CCU). Compared: the share of it on days with tokens, billed CCU, a rate and a deployment type; the headline is assessed only at 95% or more. Not compared: the billed CCU left out, with the reasons in the status column of the table and in Data readiness. Expected CCU at list, effective discount and difference use the compared rows only; where a deployment's type is unknown and the status holds at 1.0x and 1.1x, the 1.0x figure is shown. Difference = effective - contracted discount, or the effective discount against list when no contracted discount is entered.",
+      "description": "Billed Claude CCU: every Claude CCU row Cost Management billed in the period ($0.01 per CCU). Compared: the share of it in compared rows (days with tokens, billed CCU and a rate, summed per row, where the row's status is the same at both deployment-type bounds); the headline is assessed only at 95% or more. Not compared: the billed CCU left out, with the reasons in the status column of the table and in Data readiness. Expected CCU at list, effective discount and difference use the compared rows only; where a deployment's type is unknown and the status holds at 1.0x and 1.1x, the 1.0x figure is shown. Difference = effective - contracted discount, or the effective discount against list when no contracted discount is entered.",
       "gridPos": {
         "x": 0,
         "y": 8,
