@@ -106,7 +106,8 @@ jobs:
           $d = Get-Content -Raw $path | ConvertFrom-Json -Depth 100
           $panels = @($d.panels) + @($d.panels | Where-Object { $_.type -eq 'row' } | ForEach-Object { $_.panels })
           # Every query is a workbook query, except the panel that shows the request window the Requests row uses.
-          $dashboardQueries = @($panels | Where-Object { $_.PSObject.Properties['targets'] -and $_.title -ne 'Request window (UTC)' } | ForEach-Object { $_.targets[0].azureLogAnalytics.query })
+          # (The tile notes reuse the tiles' result through the Dashboard data source and run no query.)
+          $dashboardQueries = @($panels | Where-Object { $_.PSObject.Properties['targets'] -and $_.targets[0].PSObject.Properties['azureLogAnalytics'] -and $_.title -ne 'Request window (UTC)' } | ForEach-Object { $_.targets[0].azureLogAnalytics.query })
           $names = 'tiles', 'summary', 'selected daily', 'daily chart', 'daily grid', 'day requests', 'request counts', 'requests', 'lookup', 'not comparable', 'coverage', 'fields', 'copy runs'
           $bad = 0
           foreach ($n in $names) {

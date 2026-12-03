@@ -398,7 +398,7 @@
         "x": 0,
         "y": 7,
         "w": 24,
-        "h": 6
+        "h": 4
       },
       "datasource": {
         "type": "grafana-azure-monitor-datasource",
@@ -423,22 +423,45 @@
         }
       ],
       "description": "Billed: Cost Management, in the billing currency, before credits and taxes. Foundry logs, priced: logged tokens x the billed rate of each deployment and token type. Difference: priced logs - billed cost, and as a share of billed cost. Within tolerance and Investigate count deployment and token-type rows.",
+      "transformations": [
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
+              {
+                "fieldName": "Metric",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "field.value"
+              },
+              {
+                "fieldName": "Note",
+                "handlerKey": "__ignore"
+              }
+            ]
+          }
+        }
+      ],
       "options": {
         "reduceOptions": {
-          "values": true,
-          "calcs": [],
-          "fields": "/^Value$/"
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
         },
-        "orientation": "horizontal",
+        "orientation": "vertical",
         "textMode": "value_and_name",
         "wideLayout": true,
         "colorMode": "none",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "showPercentChange": false,
         "text": {
           "titleSize": 15,
-          "valueSize": 20
+          "valueSize": 26
         }
       },
       "fieldConfig": {
@@ -461,32 +484,85 @@
                 "value": null
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 2
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
           },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Note"
-            },
-            "properties": [
+          "panelId": 4,
+          "withTransforms": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "rowsToFields",
+          "options": {
+            "mappings": [
               {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "regex",
-                    "options": {
-                      "pattern": "^(.+)$",
-                      "result": {
-                        "color": "text",
-                        "index": 0,
-                        "text": "($1)"
-                      }
-                    }
-                  }
-                ]
+                "fieldName": "Metric",
+                "handlerKey": "field.name"
+              },
+              {
+                "fieldName": "Note",
+                "handlerKey": "field.value"
+              },
+              {
+                "fieldName": "Value",
+                "handlerKey": "__ignore"
               }
             ]
           }
-        ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "orientation": "vertical",
+        "textMode": "value",
+        "wideLayout": true,
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 13
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": " ",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8792A3"
+          }
+        },
+        "overrides": []
       }
     },
     {
