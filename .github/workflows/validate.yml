@@ -95,6 +95,7 @@ jobs:
             '{AuditWindow:start}' = '$__timeFrom()'; '{AuditWindow:end}' = '$__timeTo()'
             '{RequestWindow:start}' = 'iff(' + $reqStart + ' < ' + $reqEnd + ', ' + $reqStart + ', datetime(null))'
             '{RequestWindow:end}' = 'iff(' + $reqStart + ' < ' + $reqEnd + ', ' + $reqEnd + ', datetime(null))'
+            'in~ ({FoundryResources})' = 'in~ (dynamic([${foundry:singlequote}]))'
             '{FoundryResources}' = '${foundry:singlequote}'; '{Tolerance}' = '${tolerance}'; '{MinDollars}' = '${mindollars}'
             '{CacheRounding}' = '${cacherounding}'; '{SummaryRow}' = '${summaryrow}'; '{DayRow}' = '${dayrow}'
             '{RequestResult}' = '${result}'; '{RequestId}' = '${requestid}'
