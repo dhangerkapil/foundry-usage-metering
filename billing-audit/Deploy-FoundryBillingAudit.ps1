@@ -292,6 +292,11 @@ else {
 if (-not $accounts) { throw 'No Foundry resources found. Check -FoundrySubscriptionId, -FoundryResourceGroup, -FoundryLocation and -FoundryResourceId.' }
 $foundryIds  = @($accounts | ForEach-Object { $_.id })
 $foundrySubs = @($foundryIds | ForEach-Object { $_.Split('/')[2].ToLowerInvariant() } | Select-Object -Unique)
+# The request-level dashboard lists Foundry resources from Azure Resource Graph when it opens, in these subscriptions and
+# narrowed as this search was: exactly -FoundryResourceId, or only -FoundryResourceGroup and -FoundryLocation.
+$quoteList = { param($Values) ($Values | ForEach-Object { "'$_'" }) -join ', ' }
+$foundryFilter = if ($FoundryResourceId) { " and id in~ ($(& $quoteList $foundryIds))" }
+else { (@(if ($rgFilter) { " and resourceGroup in~ ($(& $quoteList $rgFilter))" }) + @(if ($locFilter) { " and location in~ ($(& $quoteList $locFilter))" })) -join '' }
 Write-Host "Foundry resources to audit: $($accounts.Count), in $($foundrySubs.Count) subscription(s) and $(@($accounts | ForEach-Object { ConvertTo-Region $_.location } | Select-Object -Unique).Count) region(s):"
 $accounts | Sort-Object { $_.location }, { $_.name } | ForEach-Object {
     Write-Host ('  {0,-44} {1,-18} {2,-36} {3}' -f $_.name, (ConvertTo-Region $_.location), $_.id.Split('/')[4], $_.id.Split('/')[2])
@@ -396,7 +401,7 @@ if ($GrafanaDashboard) {
         if (-not $grafana.Contains($placeholder)) { throw "$grafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
     }
     $auditGrafana = (Get-Content -Path $auditGrafanaFile -Raw).Replace("`r`n", "`n")
-    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_SUBSCRIPTIONS__', '__LOGS_WORKSPACES__') {
+    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_SUBSCRIPTIONS__', '__FOUNDRY_FILTER__', '__LOGS_WORKSPACES__') {
         if (-not $auditGrafana.Contains($placeholder)) { throw "$auditGrafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
     }
     $provider = Invoke-AzJson @('provider', 'show', '--subscription', $SubscriptionId, '--namespace', 'Microsoft.Dashboard')
@@ -446,6 +451,7 @@ try {
         }
         if ($GrafanaDashboard) {
             Write-Host "Then grafana-dashboard.bicep would deploy Microsoft.Dashboard/dashboards/$GrafanaAuditDashboardName and Microsoft.Dashboard/dashboards/$GrafanaDashboardName in $ResourceGroup, with the workspaces, Foundry resources and links filled in." -ForegroundColor Cyan
+            Write-Host "$GrafanaAuditDashboardName would list the Foundry resources (kinds AIServices and OpenAI) in subscription(s) $($foundrySubs -join ', ')$(if ($foundryFilter) { ", only where$($foundryFilter.Substring(4))" })." -ForegroundColor Cyan
         }
         return [pscustomobject]@{
             SubscriptionId          = $SubscriptionId
@@ -458,6 +464,7 @@ try {
             LogsWorkspaceResourceId = $logsWorkspaces
             MonitoringReaderFor     = $copyIdentities
             GrafanaDashboard        = $(if ($GrafanaDashboard) { "$GrafanaAuditDashboardName, $GrafanaDashboardName" } else { '' })
+            DashboardFoundryFilter  = $(if ($GrafanaDashboard) { $foundryFilter } else { '' })
         }
     }
     Write-Host "Deploying to $ResourceGroup in $Location ..."
@@ -499,7 +506,7 @@ if ($GrafanaDashboard) {
     $dashboards = @(
         [ordered]@{ Name = $GrafanaAuditDashboardName; Tags = 'Azure OpenAI,Tokens,Billing audit'
             Definition = $auditGrafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl).
-                Replace('__CLAUDE_DASHBOARD_URL__', (& $dashboardUrl $GrafanaDashboardName)).Replace('"__FOUNDRY_SUBSCRIPTIONS__"', $subscriptionList).Replace('__LOGS_WORKSPACES__', $logsOptions) },
+                Replace('__CLAUDE_DASHBOARD_URL__', (& $dashboardUrl $GrafanaDashboardName)).Replace('"__FOUNDRY_SUBSCRIPTIONS__"', $subscriptionList).Replace('__FOUNDRY_FILTER__', $foundryFilter).Replace('__LOGS_WORKSPACES__', $logsOptions) },
         [ordered]@{ Name = $GrafanaDashboardName; Tags = 'Claude,CCU,Billing audit'
             Definition = $grafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl).
                 Replace('__AUDIT_DASHBOARD_URL__', (& $dashboardUrl $GrafanaAuditDashboardName)) })

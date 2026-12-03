@@ -88,13 +88,13 @@
             "__FOUNDRY_SUBSCRIPTIONS__"
           ],
           "azureResourceGraph": {
-            "query": "resources | where type =~ 'microsoft.cognitiveservices/accounts' and kind in~ ('AIServices', 'OpenAI') | project id | order by id asc",
+            "query": "resources | where type =~ 'microsoft.cognitiveservices/accounts' and kind in~ ('AIServices', 'OpenAI')__FOUNDRY_FILTER__ | project id | order by id asc",
             "resultFormat": "table"
           }
         },
-        "definition": "resources | where type =~ 'microsoft.cognitiveservices/accounts' and kind in~ ('AIServices', 'OpenAI') | project id | order by id asc",
+        "definition": "resources | where type =~ 'microsoft.cognitiveservices/accounts' and kind in~ ('AIServices', 'OpenAI')__FOUNDRY_FILTER__ | project id | order by id asc",
         "regex": "/(?<value>.*\\/accounts\\/(?<text>[^\\/]+))$/",
-        "description": "Foundry resources (kind AIServices or OpenAI) you can read in the subscriptions the dashboard was deployed for, from Azure Resource Graph as in the workbook. Values are resource IDs; names are shown."
+        "description": "Foundry resources (kind AIServices or OpenAI) you can read in the subscriptions the dashboard was deployed for, from Azure Resource Graph as in the workbook, and only those the deployment chose when it named resources, resource groups or regions. Values are resource IDs; names are shown."
       },
       {
         "type": "custom",

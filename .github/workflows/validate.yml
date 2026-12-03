@@ -50,7 +50,7 @@ jobs:
           # One malformed override stops the whole dashboard loading in Azure Monitor dashboards with Grafana.
           # Deploy-FoundryBillingAudit.ps1 fills in the placeholders.
           $dashboards = [ordered]@{
-            'billing-audit/grafana/foundry-billing-audit-dashboard.json' = @('__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_SUBSCRIPTIONS__', '__LOGS_WORKSPACES__')
+            'billing-audit/grafana/foundry-billing-audit-dashboard.json' = @('__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__CLAUDE_DASHBOARD_URL__', '__FOUNDRY_SUBSCRIPTIONS__', '__FOUNDRY_FILTER__', '__LOGS_WORKSPACES__')
             'billing-audit/grafana/claude-ccu-dashboard.json'           = @('__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__', '__AUDIT_DASHBOARD_URL__')
           }
           $bad = 0
