@@ -27,7 +27,7 @@
         <mxCell id="op2" value="×" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
           <mxGeometry x="710" y="166" width="36" height="36" as="geometry"/>
         </mxCell>
-        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x for Claude 4.6&lt;br&gt;and later models (Anthropic pricing).&lt;br&gt;Earlier models: standard pricing (1.0x).&lt;br&gt;A multiplier left empty is compared&lt;br&gt;at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x&lt;br&gt;for Claude 4.6 and later models.&lt;br&gt;Earlier models: standard pricing (1.0x).&lt;br&gt;A multiplier left empty is compared&lt;br&gt;at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
           <mxGeometry x="754" y="104" width="360" height="160" as="geometry"/>
         </mxCell>
         <mxCell id="op3" value="÷" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
@@ -67,16 +67,22 @@
           <mxGeometry x="30" y="424" width="1070" height="178" as="geometry"/>
         </mxCell>
         <mxCell id="lg-ok" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.2;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
-          <mxGeometry x="730" y="10" width="22" height="16" as="geometry"/>
+          <mxGeometry x="690" y="10" width="22" height="16" as="geometry"/>
         </mxCell>
         <mxCell id="lg-ok-t" value="OK" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
-          <mxGeometry x="758" y="6" width="60" height="24" as="geometry"/>
+          <mxGeometry x="718" y="6" width="40" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="lg-inv" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=2;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
-          <mxGeometry x="830" y="10" width="22" height="16" as="geometry"/>
+          <mxGeometry x="773" y="10" width="22" height="16" as="geometry"/>
         </mxCell>
         <mxCell id="lg-inv-t" value="Investigate" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
-          <mxGeometry x="858" y="6" width="120" height="24" as="geometry"/>
+          <mxGeometry x="801" y="6" width="90" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg-ts" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="oc">
+          <mxGeometry x="904" y="10" width="22" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg-ts-t" value="Possible timing shift" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
+          <mxGeometry x="932" y="6" width="130" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="o1" value="&lt;b&gt;List price&lt;br&gt;(no discount)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;when no contract&lt;br&gt;is entered&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
           <mxGeometry x="16" y="40" width="185" height="124" as="geometry"/>

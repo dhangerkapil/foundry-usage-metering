@@ -148,7 +148,7 @@ Pick two or three:
 - **Incomplete data:** set the Period to start before your first copy. *Claude's bill copied*
   reads less than *n of n* and *Completeness* reads *Incomplete*. The headline can still be
   assessed: it is based on the billed CCU that was copied. Say so: "completeness tells you whether
-  the period is fully covered; the headline tells you what the covered part shows."
+  every day is copied and every row compared; the headline tells you what the compared part shows."
 - **No rate:** set **Rate history** to *No rate for earlier days*. Rows become *No rate*, the
   headline reads *Not assessed*, never a 100% discount. Set it back.
 - **No deployment type:** a deleted deployment of a Claude 4.6-or-later model whose type was never

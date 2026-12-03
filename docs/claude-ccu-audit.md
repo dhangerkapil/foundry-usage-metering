@@ -117,8 +117,9 @@ Three steps decide what counts, and they are separate:
 The **headline** (effective discount, difference and verdict) is assessed only when **at least 95%
 of the billed CCU copied for the period** is in compared rows. Below that it reads *Not assessed*,
 and **Compared** and **Not compared (CCU)** show how much was left out. This is separate from
-**completeness**, which also checks that every day was copied: a period with days not yet copied
-can still be assessed on what was copied, while **Data readiness** reads *Incomplete*.
+**Completeness**, which reads *Complete* only when every day of both copies is in, every row is
+compared and no day is excluded. A period with days not yet copied, or with a row that can't be
+compared, can still be assessed on what was compared, while **Completeness** reads *Incomplete*.
 
 ## Data flow
 
@@ -288,7 +289,7 @@ What it doesn't do:
 - **REJECTED: treating a missing rate, deployment type or bill as zero**, because a zero would show
   as a large discount or overcharge; days without a rate or bill are labelled and excluded, a row
   whose status differs at the 1.0x and 1.1x bounds is excluded (a consistent one counts), and the
-  headline waits until 95% of the copied billed CCU is compared.
+  headline is assessed only when 95% of the copied billed CCU is compared.
 - **REJECTED: Azure Managed Grafana**, because Azure Monitor dashboards with Grafana runs the same
   panels with no instance, no extra identity and no Grafana cost.
 - **REJECTED: filling the dashboard's placeholders with a Bicep `replace()`**, because ARM limits a

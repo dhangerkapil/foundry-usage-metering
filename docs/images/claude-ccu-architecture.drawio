@@ -27,7 +27,7 @@
             <mxPoint x="1196" y="36" as="targetPoint"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="lg-write-t" value="The only write" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#7A6FAF;spacing=0;fontStyle=1;" vertex="1" parent="1">
+        <mxCell id="lg-write-t" value="The only write" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#695F96;spacing=0;fontStyle=1;" vertex="1" parent="1">
           <mxGeometry x="1204" y="24" width="130" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="lg-input" value="" style="html=1;endArrow=block;endFill=1;endSize=8;strokeColor=#7A6FAF;strokeWidth=1.5;dashed=1;" edge="1" parent="1">
@@ -39,10 +39,10 @@
         <mxCell id="lg-input-t" value="Input you maintain" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="1400" y="24" width="170" height="24" as="geometry"/>
         </mxCell>
-        <mxCell id="g-src" value="Sources in your Azure subscription" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=18;fontStyle=1;fontColor=#3E6A9E;" vertex="1" parent="1">
+        <mxCell id="g-src" value="Sources in your Azure subscriptions" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=18;fontStyle=1;fontColor=#3E6A9E;" vertex="1" parent="1">
           <mxGeometry x="20" y="76" width="440" height="790" as="geometry"/>
         </mxCell>
-        <mxCell id="g-copy" value="Daily copy (read-only)" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=1.5;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=18;fontStyle=1;fontColor=#7A6FAF;" vertex="1" parent="1">
+        <mxCell id="g-copy" value="Daily copy (read-only to the sources)" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=1.5;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=17;fontStyle=1;fontColor=#695F96;" vertex="1" parent="1">
           <mxGeometry x="610" y="76" width="330" height="790" as="geometry"/>
         </mxCell>
         <mxCell id="g-store" value="Store and analyze" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=18;fontStyle=1;fontColor=#3E6A9E;" vertex="1" parent="1">
@@ -57,7 +57,7 @@
         <mxCell id="n1" value="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=14;fontFamily=Segoe UI;" vertex="1" parent="ig">
           <mxGeometry x="10" y="44" width="28" height="28" as="geometry"/>
         </mxCell>
-        <mxCell id="t-foundry" value="&lt;b&gt;Microsoft Foundry resource: Claude deployments&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;color:#6B7785;font-size:14px;&quot;&gt;Microsoft.CognitiveServices/accounts&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;Deployment types: Global Standard, US Data Zone Standard&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="ig">
+        <mxCell id="t-foundry" value="&lt;b&gt;Microsoft Foundry resource: Claude deployments&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;color:#5F6B7A;font-size:14px;&quot;&gt;Microsoft.CognitiveServices/accounts&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;Deployment types: Global Standard, US Data Zone Standard&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="ig">
           <mxGeometry x="104" y="46" width="296" height="104" as="geometry"/>
         </mxCell>
         <mxCell id="i-metrics" value="" style="image;aspect=fixed;html=1;points=[];align=center;verticalAlign=top;verticalLabelPosition=bottom;fontFamily=Segoe UI;fontSize=14;image=img/lib/azure2/management_governance/Metrics.svg;" vertex="1" parent="ig">
@@ -93,7 +93,7 @@
         <mxCell id="n4" value="4" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=14;fontFamily=Segoe UI;" vertex="1" parent="c-cost">
           <mxGeometry x="10" y="44" width="28" height="28" as="geometry"/>
         </mxCell>
-        <mxCell id="t-cost" value="&lt;b&gt;Cost Management&lt;/b&gt;: Claude's billed Claude Consumption Units (CCU), Azure Marketplace charges, tagged deployment, model and usage_type&lt;br&gt;&lt;span style=&quot;color:#6B7785;font-size:14px;&quot;&gt;Microsoft Cost Management (Query API)&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="c-cost">
+        <mxCell id="t-cost" value="&lt;b&gt;Cost Management&lt;/b&gt;: Claude's billed Claude Consumption Units (CCU), Azure Marketplace charges, tagged deployment, model and usage_type&lt;br&gt;&lt;span style=&quot;color:#5F6B7A;font-size:14px;&quot;&gt;Microsoft Cost Management (Query API)&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="c-cost">
           <mxGeometry x="104" y="32" width="296" height="120" as="geometry"/>
         </mxCell>
         <mxCell id="c-auto" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#7A6FAF;strokeOpacity=55;strokeWidth=1;" vertex="1" parent="g-copy">
@@ -138,10 +138,10 @@
         <mxCell id="t-dcr2" value="(streams Custom-FoundryTokenMetrics,&lt;br&gt;Custom-FoundryDeployments,&lt;br&gt;Custom-FoundryClaudeBilledUsage)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="c-dcr">
           <mxGeometry x="16" y="84" width="274" height="64" as="geometry"/>
         </mxCell>
-        <mxCell id="t-dcr3" value="Kind Direct, with its own logs ingestion endpoint (no separate data collection endpoint)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=14;fontColor=#6B7785;spacing=0;" vertex="1" parent="c-dcr">
+        <mxCell id="t-dcr3" value="Kind Direct, with its own logs ingestion endpoint (no separate data collection endpoint)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=14;fontColor=#5F6B7A;spacing=0;" vertex="1" parent="c-dcr">
           <mxGeometry x="16" y="154" width="274" height="70" as="geometry"/>
         </mxCell>
-        <mxCell id="note-backfill" value="&lt;b&gt;Backfill or one-off:&lt;/b&gt; run the same script locally with an Azure CLI sign-in (token metrics: up to 93 days)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.2;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;dashed=1;" vertex="1" parent="g-copy">
+        <mxCell id="note-backfill" value="&lt;b&gt;Backfill or one-off:&lt;/b&gt; run the same script locally with an Azure CLI sign-in (token metrics: the last 92 whole UTC days)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.2;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=left;verticalAlign=middle;spacingLeft=12;spacingRight=12;dashed=1;" vertex="1" parent="g-copy">
           <mxGeometry x="16" y="678" width="298" height="96" as="geometry"/>
         </mxCell>
         <mxCell id="c-law" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeOpacity=55;strokeWidth=1;" vertex="1" parent="g-store">
@@ -210,7 +210,7 @@
         <mxCell id="t-dash" value="&lt;b&gt;Azure Monitor dashboards with Grafana&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="c-dash">
           <mxGeometry x="96" y="10" width="150" height="64" as="geometry"/>
         </mxCell>
-        <mxCell id="t-dash2" value="Claude (CCU) billing audit dashboard&lt;br&gt;&lt;span style=&quot;color:#6B7785;font-size:14px;&quot;&gt;Microsoft.Dashboard/dashboards (GA); no service identity&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="c-dash">
+        <mxCell id="t-dash2" value="Claude (CCU) billing audit dashboard&lt;br&gt;&lt;span style=&quot;color:#5F6B7A;font-size:14px;&quot;&gt;Microsoft.Dashboard/dashboards (GA); no service identity&lt;/span&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="c-dash">
           <mxGeometry x="16" y="74" width="226" height="80" as="geometry"/>
         </mxCell>
         <mxCell id="note-deploy" value="Deploy-FoundryBillingAudit.ps1&lt;br&gt;-GrafanaDashboard:&lt;br&gt;after main.bicep,&lt;br&gt;grafana-dashboard.bicep deploys&lt;br&gt;Microsoft.Dashboard/dashboards&lt;br&gt;+ dashboardDefinitions/default&lt;br&gt;(API 2026-09-01)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.2;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=left;verticalAlign=middle;spacingLeft=8;spacingRight=8;dashed=1;" vertex="1" parent="c-dash">
@@ -242,7 +242,7 @@
             <mxPoint x="-10" y="0" as="offset"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-write" value="Logs Ingestion API -&lt;br&gt;Monitoring Metrics Publisher&lt;br&gt;(data collection rule)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#7A6FAF;strokeWidth=4;endArrow=block;endFill=1;endSize=6;fontFamily=Segoe UI;fontSize=14;fontColor=#7A6FAF;labelBackgroundColor=none;exitX=0.18791946308724833;exitY=1;exitDx=0;exitDy=0;entryX=0.18791946308724833;entryY=0;entryDx=0;entryDy=0;align=left;fontStyle=1;" edge="1" parent="1" source="c-auto" target="c-dcr">
+        <mxCell id="e-write" value="Logs Ingestion API -&lt;br&gt;Monitoring Metrics Publisher&lt;br&gt;(data collection rule)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#7A6FAF;strokeWidth=4;endArrow=block;endFill=1;endSize=6;fontFamily=Segoe UI;fontSize=14;fontColor=#695F96;labelBackgroundColor=none;exitX=0.18791946308724833;exitY=1;exitDx=0;exitDy=0;entryX=0.18791946308724833;entryY=0;entryDx=0;entryDy=0;align=left;fontStyle=1;" edge="1" parent="1" source="c-auto" target="c-dcr">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="14" y="0" as="offset"/>
           </mxGeometry>
@@ -272,7 +272,7 @@
           <mxGeometry relative="1" as="geometry">
           </mxGeometry>
         </mxCell>
-        <mxCell id="e-link" value="link to the&lt;br&gt;workbook" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#6B7785;strokeWidth=1.2;endArrow=block;endFill=1;endSize=6;fontFamily=Segoe UI;fontSize=14;fontColor=#6B7785;labelBackgroundColor=none;exitX=0;exitY=0.37583892617449666;exitDx=0;exitDy=0;entryX=1;entryY=0.5436893203883495;entryDx=0;entryDy=0;dashed=1;" edge="1" parent="1" source="c-dash" target="c-wb">
+        <mxCell id="e-link" value="link to the&lt;br&gt;workbook" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#6B7785;strokeWidth=1.2;endArrow=block;endFill=1;endSize=6;fontFamily=Segoe UI;fontSize=14;fontColor=#5F6B7A;labelBackgroundColor=none;exitX=0;exitY=0.37583892617449666;exitDx=0;exitDy=0;entryX=1;entryY=0.5436893203883495;entryDx=0;entryDy=0;dashed=1;" edge="1" parent="1" source="c-dash" target="c-wb">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="0" y="-24" as="offset"/>
           </mxGeometry>
