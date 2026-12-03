@@ -1,0 +1,63 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $failed = 0
+          foreach ($file in Get-ChildItem -Recurse -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+            foreach ($e in $errors) {
+              $failed++
+              Write-Host "::error file=$($file.FullName),line=$($e.Extent.StartLineNumber)::$($e.Message)"
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Bicep templates build
+        run: |
+          az bicep install
+          for f in billing-audit/*.bicep; do
+            az bicep build --file "$f" --stdout > /dev/null
+          done
+
+      - name: Workbook is valid JSON
+        shell: pwsh
+        run: |
+          $wb = Get-Content -Raw billing-audit/foundry-billing-audit.workbook | ConvertFrom-Json -Depth 100
+          if ($wb.version -ne 'Notebook/1.0') { throw "Unexpected workbook version '$($wb.version)'." }
+          $queries = @($wb | ConvertTo-Json -Depth 100 | Select-String -Pattern '"query":' -AllMatches).Matches.Count
+          Write-Host "Workbook parsed: $queries queries."
+
+      - name: Relative Markdown links resolve
+        shell: pwsh
+        run: |
+          $broken = 0
+          foreach ($md in Get-ChildItem -Recurse -Filter *.md) {
+            $text = Get-Content -Raw $md.FullName
+            foreach ($m in [regex]::Matches($text, '\]\(([^)\s]+)\)')) {
+              $target = $m.Groups[1].Value
+              if ($target -match '^(https?:|mailto:|#)') { continue }
+              $path = ($target -split '#')[0]
+              if ($path -and -not (Test-Path (Join-Path $md.DirectoryName $path))) {
+                $broken++
+                Write-Host "::error file=$($md.FullName)::Broken link: $target"
+              }
+            }
+          }
+          if ($broken) { exit 1 }
