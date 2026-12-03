@@ -14,7 +14,7 @@
   "version": 1,
   "refresh": "",
   "time": {
-    "from": "now-7d",
+    "from": "now-30d",
     "to": "now"
   },
   "timepicker": {
@@ -687,7 +687,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "No logged or billed tokens in this window. Check the Data checks row.",
+          "noValue": "No logged or billed tokens in this window. Choose a longer or earlier time range at the top right; if it stays empty, check the Data checks row.",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"

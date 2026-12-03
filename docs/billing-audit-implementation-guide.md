@@ -645,7 +645,7 @@ Their dates, statuses, model and deployment names are real, and so are the count
    | **Audit workspace** | The workspace with `FoundryBilledUsage_CL` and `FoundryGatewayRequests_CL` | The deployed one |
    | **Foundry logs workspaces** | Every workspace that receives Foundry's diagnostic logs, for example one per region. A request logged in several is counted once. | Found by the deploy script |
    | **Foundry resources** | The Foundry resources to audit | All of them |
-   | **Audit window** | Whole UTC days to audit. Today and yesterday are always left out. | **Last 7 days** |
+   | **Audit window** | Whole UTC days to audit. Today and yesterday are always left out. | **Last 30 days** |
    | **Tolerance (%)** | The token difference that counts as a match | **1** |
    | **Ignore differences under** | A cost difference below this, in the billing currency, counts as a match | **0.01** |
    | **Round cached tokens** | **Yes** compares cached tokens in 128-token steps, the way they're billed | **Yes** |
@@ -862,9 +862,11 @@ rows with an explained status.*
   Resource Graph is busy.* **Copies of billed data from Cost Management** and the apim-request-id
   lookup don't depend on the selection and keep their own scope
   ([troubleshooting](#troubleshooting)).
-- **The time range is the audit window:** whole UTC days, **Last 7 days** by default, and today and
-  yesterday are always left out. For a demo or a monthly review, choose **Last 30 days** or the
-  month's dates.
+- **The time range is the audit window:** whole UTC days, **Last 30 days** by default, and today
+  and yesterday are always left out. For a monthly review, choose the month's dates. If the audit
+  summary says *No logged or billed tokens in this window*, the window holds no usage for the
+  selected resources: choose a longer or earlier range. Resources in scope don't mean the window
+  has usage.
 
 **Set the controls** at the top. They mean the same as the workbook's
 [parameters](#open-it-and-set-the-parameters):
@@ -1221,7 +1223,7 @@ and keep their placeholders, and fails when a request-level query differs from t
 | *The workspace ... is in <region>, and the data collection rule must be in the same region.* | Leave `-Location` out, or set it to the workspace's region. |
 | *RequestDisallowedByAzure ... The selected region is currently not accepting new customers* | The region doesn't accept new resources of that type for your subscription. Choose another region in the same geography. |
 | The deploy script warns *Skipped subscription ...* | With `-FoundrySubscriptionId '*'`, you can see the subscription but can't list its resources. Ask for Reader, or ignore it. |
-| The workbook shows 0 or nothing everywhere | Open **Data checks** and follow the **Check** column. Check **Foundry logs workspaces**. |
+| The workbook shows 0 or nothing everywhere | If **Audit summary** says *No logged or billed tokens in this window*, the audit window holds no usage for the selected resources: choose a longer or earlier one. Otherwise open **Data checks** and follow the **Check** column, and check **Foundry logs workspaces**. |
 | A parameter list is empty | You need Reader on the resources it lists, and the subscription selected in **Subscriptions**. |
 | *This query could not run because some parameters are not set* | Set the parameter the message names, usually **Foundry logs workspaces**. |
 | The copy fails with HTTP 403 from Cost Management | The identity needs Cost Management Reader on the subscription. Wait up to 30 minutes after assigning it. With `-SubscriptionId '*'`, such subscriptions are skipped with a warning instead. |

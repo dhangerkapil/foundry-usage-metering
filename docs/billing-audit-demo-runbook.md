@@ -26,7 +26,7 @@ another:
 
 | Control | Where | For this demo |
 |---|---|---|
-| **Audit window** | The workbook's parameters at the top; in Grafana, the time range of **Foundry billing audit: Azure OpenAI and other models** | **Last 30 days** (the default is 7). Whole UTC days; today and yesterday are always left out |
+| **Audit window** | The workbook's parameters at the top; in Grafana, the time range of **Foundry billing audit: Azure OpenAI and other models** | **Last 30 days**, the default. Whole UTC days; today and yesterday are always left out |
 | **Requests in** | The workbook's **Requests** tab; in Grafana, the **Requests** row's own controls | **Last 24 hours**, the default |
 | **Period** | The workbook's **Claude (CCU)** tab; in Grafana, the time range of **Claude (CCU) billing audit** | **Last 30 days**, the default |
 
@@ -62,7 +62,9 @@ The tolerances are separate too: **Tolerance (%)**, default 1, for the models bi
    old. If not, start the daily copy
    ([Copy every day](billing-audit-implementation-guide.md#copy-every-day)) and allow about 15
    minutes.
-3. **Set the workbook up.** Set **Audit window** to **Last 30 days**. Keep **Tolerance (%)** 1,
+3. **Set the workbook up.** Check that **Audit window** reads **Last 30 days**, the default, and that
+   the audit summary has rows: if it says *No logged or billed tokens in this window*, your traffic is
+   older, so choose a longer or earlier window that covers it. Keep **Tolerance (%)** 1,
    **Ignore differences under** 0.01 and **Round cached tokens** Yes, the defaults. Check that the
    Foundry resources in scope are in subscriptions billed in one currency: the tiles add billed cost
    up under one currency label and nothing converts currencies, so if yours differ, select only the
@@ -74,8 +76,8 @@ The tolerances are separate too: **Tolerance (%)**, default 1, for the models bi
    differs* on **Audit summary**, and a day and deployment with a visible difference on **Daily**.
 6. **Open both dashboards**, each in its own browser tab: **Azure Monitor > Dashboards with Grafana
    > foundry-billing-audit > Open Dashboard with Grafana**, and the same for
-   **claude-ccu-billing-audit**. Set each time range to **Last 30 days**; the Claude dashboard's
-   default already is.
+   **claude-ccu-billing-audit**. Both open on **Last 30 days**; keep each on the same window as the
+   workbook.
 7. **Prepare Part B** with the Claude runbook's
    [Before the demo](claude-ccu-demo-runbook.md#before-the-demo-15-minutes-the-day-before): its
    copies, its period and your Claude talking points.
@@ -339,7 +341,7 @@ links give the full script.
 
 | Symptom | Fix |
 |---|---|
-| The workbook or the dashboard shows 0 or nothing in the audit | In the dashboard, look at **Foundry resources in scope** first. *No Foundry resources listed in this scope* means the selection or the deployment's filters leave none, you can't read any Foundry resource, or Azure Resource Graph is throttling you (reload). The cost audit isn't assessed for an empty scope; **Copies of billed data** and the apim-request-id lookup have their own scope and still show results. Otherwise open **Data checks** and follow the **Check** column. If **Last copy** is empty, run the copy; if **Usage-log requests** is 0, check **Foundry logs workspaces**. |
+| The workbook or the dashboard shows 0 or nothing in the audit | If the audit summary says *No logged or billed tokens in this window*, the window holds no usage for the selected resources, even with resources in scope: choose a longer or earlier time range (in the dashboard, the time picker at the top right, not **Requests in**). In the dashboard, also look at **Foundry resources in scope**. *No Foundry resources listed in this scope* means the selection or the deployment's filters leave none, you can't read any Foundry resource, or Azure Resource Graph is throttling you (reload). The cost audit isn't assessed for an empty scope; **Copies of billed data** and the apim-request-id lookup have their own scope and still show results. Otherwise open **Data checks** and follow the **Check** column. If **Last copy** is empty, run the copy; if **Usage-log requests** is 0, check **Foundry logs workspaces**. |
 | Today's calls aren't in the audit summary | Expected: billing arrives a day late, and the audit leaves out today and yesterday. Show them on **Requests**. |
 | Every request reads *Not in gateway* | No gateway record matched in the window: usually there are no gateway records yet, or their `foundry_resource_id` doesn't match the selected Foundry resources. Say so plainly; it doesn't show that the calls bypassed the gateway. To show matches another time, see [Before the demo](#before-the-demo-30-minutes-the-day-before), item 8. |
 | *Tokens differ* on cached calls only | Set **Round cached tokens** to **Yes**. |

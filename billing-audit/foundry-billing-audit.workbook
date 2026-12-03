@@ -122,7 +122,7 @@
               "allowCustom": true
             },
             "value": {
-              "durationMs": 604800000
+              "durationMs": 2592000000
             },
             "description": "Whole UTC days only. Today and yesterday are always left out because billing arrives up to a day late."
           },
@@ -486,7 +486,7 @@
                   }
                 ]
               },
-              "noDataMessage": "No logged or billed tokens in this window. Check the Data checks tab.",
+              "noDataMessage": "No logged or billed tokens in this window. Choose a longer or earlier audit window; if it stays empty, check the Data checks tab.",
               "noDataMessageStyle": 3,
               "exportFieldName": "RowKey",
               "exportParameterName": "SummaryRow",

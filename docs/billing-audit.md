@@ -190,7 +190,7 @@ defaults. The Claude (CCU) tab's own parameters are in the
 | **Audit workspace** | None: set when deployed | The deployed audit workspace |
 | **Foundry logs workspaces** | **Foundry logs workspaces** | The workspaces the deploy script found. The dashboard's default is **All** of them; to change its list, redeploy or edit the variable |
 | **Foundry resources** | **Foundry resources** | **All**. Both list Foundry resources of kind AIServices or OpenAI from Azure Resource Graph, as the viewer. The dashboard's **Foundry resources in scope** panel counts the ones selected |
-| **Audit window** | The dashboard's time range | **Last 7 days**. Whole UTC days; today and yesterday are always left out |
+| **Audit window** | The dashboard's time range | **Last 30 days**. Whole UTC days; today and yesterday are always left out |
 | **Tolerance (%)** | **Tolerance (%)** | 0.5, **1**, 2 or 5 |
 | **Ignore differences under** | **Ignore differences under** | **0.01**, 0.10 or 1.00, in the billing currency |
 | **Round cached tokens** | **Round cached tokens** | **Yes**: 128-token steps on GPT-5.5 and earlier, as billed. **No**: the raw usage log |
@@ -565,7 +565,7 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
   request-level queries and their copies in **Foundry billing audit: Azure OpenAI and other models**
   were run with identical literal parameters, and the results compared cell by cell. The first run
   compared 51 query results:
-  - the default 7-day window, all 13 queries;
+  - a 7-day window (then the default), all 13 queries;
   - a 30-day window, 3 November to 3 December 2026, all 13 queries: 22 summary rows, 32 daily
     rows, 27 not-comparable rows and 16 usage-log fields;
   - the drill-downs with real row, day and request keys, including an *Input split differs* row
