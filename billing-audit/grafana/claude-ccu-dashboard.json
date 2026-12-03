@@ -278,8 +278,8 @@
         "justifyMode": "center",
         "showPercentChange": false,
         "text": {
-          "valueSize": 24,
-          "titleSize": 14
+          "titleSize": 14,
+          "valueSize": 24
         }
       },
       "fieldConfig": {
@@ -595,8 +595,8 @@
         "justifyMode": "center",
         "showPercentChange": false,
         "text": {
-          "valueSize": 32,
-          "titleSize": 15
+          "titleSize": 15,
+          "valueSize": 32
         }
       },
       "fieldConfig": {
@@ -1168,7 +1168,7 @@
       "id": 7,
       "type": "status-history",
       "title": "Status by UTC day: model / token type / deployment type",
-      "description": "One line per model, token type and deployment type, one cell per UTC day of the period. Blue: billed at list or as contracted. Amber: investigate. Violet: a timing shift, a gap offset by the opposite gap on the adjacent day. Slate: not compared that day (no rate, deployment type unknown, no bill or no tokens). Lilac: not comparable. Faint: no copied Claude records on that line that day; Data readiness shows whether every day was copied. Where a line has several deployments on a day, the most serious status shows. Untagged bills are compared per resource group.",
+      "description": "One line per model, token type and deployment type, one cell per UTC day of the period. Blue: billed at list or as contracted. Amber: investigate. Violet: a possible timing shift, a day's gap at least 80% offset by the opposite gap on the adjacent day (the cause isn't proven). Slate: not compared that day (no rate, deployment type unknown, no bill or no tokens). Lilac: not comparable. Faint: no copied Claude records on that line that day; Data readiness shows whether every day was copied. Where a line has several deployments on a day, the most serious status shows. Untagged bills are compared per resource group.",
       "gridPos": {
         "x": 0,
         "y": 23,
@@ -2365,7 +2365,7 @@
       "id": 9,
       "type": "table",
       "title": "By UTC day: the selected row, or every row",
-      "description": "Daily detail with the timing-shift flags. Select a model in the table above to show one row; clear Selected row at the top to list every row. Gap vs contract = billed CCU - CCU expected at the contracted discount (at list when none is entered); n/a where there is no rate.",
+      "description": "Daily detail with the possible timing-shift flags. Select a model in the table above to show one row; clear Selected row at the top to list every row. Gap vs contract = billed CCU - CCU expected at the contracted discount (at list when none is entered); n/a where there is no rate.",
       "gridPos": {
         "x": 0,
         "y": 56,

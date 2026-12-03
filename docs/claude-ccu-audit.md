@@ -89,24 +89,26 @@ Three steps decide what counts, and they are separate:
 
 1. **Daily eligibility.** A row-day (model, token type, deployment type, deployment and UTC day) is
    *eligible* when it has tokens, billed CCU and a list rate. When the deployment type is unknown,
-   its expected CCU is computed at both bounds, 1.0x and 1.1x. Days without tokens, billed CCU or a
-   rate are shown, labelled and left out, never counted as zero.
+   its expected CCU is computed at two bounds: Global Standard (1.0x) and the model's US Data Zone
+   Standard multiplier (1.1x for Claude 4.6 and later). Earlier models are 1.0x at both, so a
+   missing type doesn't change their result. Days without tokens, billed CCU or a rate are shown,
+   labelled and left out, never counted as zero.
 2. **Daily status.** Each eligible day also gets its own status, shown in the daily table and the
-   status grid. With an unknown type, a day whose status differs at 1.0x and 1.1x reads *No
+   status grid. With an unknown type, a day whose status differs between the two bounds reads *No
    deployment type*.
 3. **Period status and the headline.** For each row, the eligible days are summed over the period,
    and the row's status is decided on those sums, at both bounds when the type is unknown. The row
    counts in the headline when that status is a compared one at both bounds. So a day that is
    ambiguous on its own can still count inside a consistently classified period row. Synthetic
-   example: two days, each expected 100 to 110 CCU (type unknown), no contract, billed 100 and 200
-   CCU. Day one is at list at 1.0x but below list at 1.1x, so it reads *No deployment type*; over
-   both days, 300 billed against 200 to 220 expected is *Billed above list* at either bound, so the
-   period row is compared and includes both days.
+   example: a Claude 4.6-or-later model with an unknown type, two days each expected at 100 to 110
+   CCU, no contract, billed 100 and 200 CCU. Day one is at list at 1.0x but below list at 1.1x, so
+   it reads *No deployment type*; over both days, 300 billed against 200 to 220 expected is *Billed
+   above list* at either bound, so the period row is compared and includes both days.
 
 | Status | Meaning | What to do |
 |---|---|---|
-| **No rate** | No list rate for that model, or for that day in strict rate history | Add the model to the rates table, or accept the assumption (below) |
-| **No deployment type** | The deployment was deleted before the first copy recorded its type, and the status differs at 1.0x and 1.1x (for the period row, on its sums) | Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types** |
+| **No rate** | No list rate for that model, token type or day (strict rate history), or a deployment type other than Global Standard and US Data Zone Standard | Add the model to the rates table, or accept the assumption (below) |
+| **No deployment type** | The deployment was deleted before the first copy recorded its type, and the status differs at 1.0x and 1.1x (Claude 4.6 and later; for the period row, on its sums) | Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types** |
 | **No billed CCU** / **Billed, no tokens** | One side is missing that day, often usage near midnight UTC | Check the adjacent day; persistent cases go to support |
 | **Not comparable** | Usage that isn't tokens (for example web search), or a bill without a deployment tag | Review in *Not comparable with token metrics* |
 | **Tokens match** / **Tokens differ** | Deployments on a per-model plan, billed per token, not CCU: compared on token quantity | Read the token difference, not a discount |
@@ -133,8 +135,10 @@ can still be assessed on what was copied, while **Data readiness** reads *Incomp
    three tables in the audit workspace, `FoundryTokenMetrics_CL`, `FoundryDeployments_CL` and
    `FoundryClaudeBilledUsage_CL`, kept 400 days by default. Azure Monitor keeps platform metrics
    for 93 days ([retention of metrics](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics)),
-   so the copy is what makes a closed quarter auditable. The copy reads the 92 whole UTC days
-   Azure Monitor still has; for a closed quarter, also set `-From` early enough for the bill.
+   so the copy is what makes a closed quarter auditable. A first copy reaches back only as far as
+   Azure Monitor still keeps token metrics, the last 92 whole UTC days; `-From` and `-To` set the
+   billed dates separately and can't bring back expired metrics. To audit a quarter after it
+   closes, keep the daily copy running from before it starts.
 4. The workbook's **Claude (CCU)** tab and the dashboard query those tables with the same KQL.
 
 Every copy writes all days in its window again and marks each subscription-day with a coverage row,
@@ -227,11 +231,14 @@ snapshots and playlists
 | | Monitoring Reader | Each Foundry resource | Read token metrics and deployments |
 | | Monitoring Metrics Publisher | The data collection rule | Write rows |
 | Workbook viewer | Workbook Reader (or Reader) and Log Analytics Reader | Workbook; audit workspace | Open the workbook and run its queries |
-| Dashboard viewer | Reader and Log Analytics Reader | Dashboard; audit workspace | Open the dashboard; panels run as the viewer |
+| Dashboard viewer | Reader, and Log Analytics Reader or Monitoring Reader | Dashboard; audit workspace | Open the dashboard; panels run as the viewer |
 | Deployer | Contributor, plus Owner or User Access Administrator for role assignments | Audit resource group and Foundry resources | Deploy, and give the copy identity its roles |
 
 `Deploy-FoundryBillingAudit.ps1 -CopyIdentityObjectId` gives the copy identity Monitoring Metrics
-Publisher and Monitoring Reader. Cost Management Reader is assigned once per subscription; see the
+Publisher and Monitoring Reader. Cost Management Reader is a separate prerequisite, assigned once
+per subscription by someone who can assign roles there (Owner or User Access Administrator on the
+subscription or above); the deployer doesn't need that right if the identity already has the role,
+for example inherited from a management group. See the
 [implementation guide](billing-audit-implementation-guide.md).
 
 ## Limits and data completeness

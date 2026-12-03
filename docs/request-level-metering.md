@@ -1134,7 +1134,9 @@ Anthropic's per-model rates, discounts are applied, and the dollar amount is con
   portal doesn't include private-offer discounts.
 - **Our Claude plan was a free test plan.** Cost Management showed the CCU quantities at $0, so
   we audited CCU quantities, not dollars.
-- **US Data Zone deployments cost 1.1x** Anthropic's global rates.
+- **US Data Zone deployments of Claude 4.6 and later cost 1.1x** Anthropic's global rates; earlier
+  models always use standard pricing
+  ([Data residency pricing](https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing)).
 
 ### How discounts change the numbers
 
@@ -1585,7 +1587,7 @@ az monitor log-analytics workspace delete --subscription "$SUBSCRIPTION_ID" \
 - [Create a Log Analytics workspace](https://learn.microsoft.com/azure/azure-monitor/logs/quick-create-workspace): portal steps and permissions.
 - [Role-based access control for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry): Foundry User for calling deployments with Entra ID.
 - [Plan and manage costs for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/concepts/manage-costs): deployment tags in Cost Management, Marketplace models billed under the resource group, reconcile over whole days.
-- [Claude Consumption Units (CCU) billing in Microsoft Foundry](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing) and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing): CCU conversion, per-model rates, 1 CCU = $0.01, 1.1x for US Data Zone.
+- [Claude Consumption Units (CCU) billing in Microsoft Foundry](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing) and [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing): CCU conversion, per-model rates, 1 CCU = $0.01, 1.1x for US Data Zone on Claude 4.6 and later.
 - [Azure Retail Prices REST API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices): list prices per meter, without discounts.
 - [Plan and manage costs for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/concepts/manage-costs): the automatic `project` cost tag (preview), Models sold by Azure only.
 - [Supported metrics: Microsoft.CognitiveServices/accounts/projects](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-projects-metrics): project agent metrics (preview); `AgentModelEstimatedCost` isn't a billed charge.

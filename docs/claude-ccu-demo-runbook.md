@@ -151,8 +151,9 @@ Pick two or three:
   the period is fully covered; the headline tells you what the covered part shows."
 - **No rate:** set **Rate history** to *No rate for earlier days*. Rows become *No rate*, the
   headline reads *Not assessed*, never a 100% discount. Set it back.
-- **No deployment type:** a deleted deployment whose type was never recorded is compared at 1.0x
-  and 1.1x; enter `deployment=GlobalStandard` in **Deployment types** to fix it.
+- **No deployment type:** a deleted deployment of a Claude 4.6-or-later model whose type was never
+  recorded is compared at 1.0x and 1.1x (earlier models are 1.0x either way); enter
+  `deployment=GlobalStandard` in **Deployment types** to fix it.
 - **Older bills without a model:** for a period before CCU rows carried the model, *Days billed
   without a model* compares them per resource group, as totals.
 - **Data checks:** the last table lists copies, coverage, rates and deployment types per source.
