@@ -52,14 +52,16 @@ Get-Help ./billing-audit/Copy-FoundryBilledUsage.ps1 -Full
 |---|---|---|---|
 | The person who deploys | **Owner**, or **Contributor** plus **User Access Administrator** | The audit resource group | Creating the resources, and the role on the data collection rule |
 | The person who deploys | **Reader** | The Foundry resources, in every subscription you audit | Finding the resources and the workspaces that receive their logs |
-| The person who deploys | **Log Analytics Contributor**, or Contributor | An existing workspace in another resource group or subscription, if you use one | Adding the two tables to it |
+| The person who deploys | **Log Analytics Contributor**, or Contributor | An existing workspace in another resource group or subscription, if you use one | Adding the tables to it |
 | The copy job (you, then the Automation identity) | **Cost Management Reader** | Each subscription with Foundry resources, or a management group above them | Reading billed usage |
 | The copy job | **Monitoring Metrics Publisher** | The data collection rule | Writing rows |
+| The copy job | **Monitoring Reader** | Each Foundry resource | Reading the token metrics and the deployments for the [Claude (CCU) tab](claude-ccu-audit.md). The deploy script's `-CopyIdentityObjectId` assigns it |
 | Your gateway | **Monitoring Metrics Publisher** | The data collection rule | Writing gateway records |
 | People who use the workbook | **Log Analytics Reader** | The audit workspace and every Foundry logs workspace | Running the queries |
 | People who use the workbook | **Workbook Reader**, or **Reader** | The workbook | Opening it |
 | People who use the workbook | **Reader** | The Foundry resources | The resource lists in the workbook show only resources you can read ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
 | Anyone who saves a copy of the workbook | **Workbook Contributor** | The target resource group | Saving ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control)) |
+| People who use the dashboard with Grafana (optional) | **Reader** on the dashboard, and **Log Analytics Reader** on the audit workspace | The dashboard; the audit workspace | Opening it; its panels run as the viewer ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards)) |
 
 ### 3. Make sure Foundry's logs are flowing
 
@@ -212,9 +214,14 @@ workbook reads them with cross-workspace queries, and Cost Management has no reg
 
 # Deploy the tables and the rule, but no workbook
 ./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId <audit-subscription-id> -ResourceGroup <rg> -SkipWorkbook
+
+# Also give the Automation identity Monitoring Reader on each Foundry resource (for the Claude (CCU) tab),
+# and add the Claude (CCU) dashboard to Azure Monitor dashboards with Grafana
+./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId <audit-subscription-id> -ResourceGroup rg-foundry-billing-audit `
+    -CopyIdentityObjectId <automation-identity-object-id> -GrafanaDashboard
 ```
 
-**An existing workspace is never changed.** The script adds the two tables and nothing else, and
+**An existing workspace is never changed.** The script adds the tables and nothing else, and
 it stops if `-Location` names another region than the workspace's.
 
 **You can run the script again.** It updates the same resources and doesn't create duplicates.
@@ -410,7 +417,7 @@ portal:
    - On the **Advanced** tab, keep the **System assigned** managed identity.
    - On the **Networking** tab, keep **Public access**. Private access doesn't support cloud
      jobs ([Learn](https://learn.microsoft.com/azure/automation/quickstarts/create-azure-automation-account-portal#networking)).
-2. **Give the identity two roles.** They take up to 30 minutes to apply.
+2. **Give the identity three roles.** They take up to 30 minutes to apply.
    - **Cost Management Reader** on each subscription you copy. In the Automation account, select
      **Identity** > **Azure role assignments** > **Add role assignment**. For many subscriptions,
      assign it once on a management group above them; its subscriptions inherit it
@@ -419,6 +426,10 @@ portal:
      offer a rule as the scope, so open the rule and select **Access control (IAM)** > **Add** >
      **Add role assignment** > **Monitoring Metrics Publisher**. Under **Members**, choose
      **Managed identity** > **Automation Account**, and select your account.
+   - **Monitoring Reader** on each Foundry resource, for the token metrics and deployments that
+     the Claude (CCU) tab compares. Rerunning the deploy script with
+     `-CopyIdentityObjectId <the identity's object ID>` assigns it, and Monitoring Metrics
+     Publisher, for every Foundry resource it audits.
 3. **Create a PowerShell 7.6 runtime environment.**
    - If the account's **Overview** shows **Try Runtime Environment Experience**, select it.
    - Select **Process Automation** > **Runtime Environments** > **Create**. Name it
@@ -448,7 +459,25 @@ string on purpose: Azure Automation parses array parameters as JSON, so a plain 
 array parameter fails the job before the script starts, with no output.
 
 **With any other scheduler.** Anything that runs PowerShell 7 with the Azure CLI signed in works.
-The identity needs the two roles from [Before you start](#2-check-the-permissions).
+The identity needs the roles from [Before you start](#2-check-the-permissions).
+
+**What each run copies for the Claude (CCU) tab,** unless you pass `-SkipClaude` or
+`-MetricsDays 0`:
+
+- Claude's billed CCU per day, deployment, model and usage type, from every resource in the
+  subscription, to `FoundryClaudeBilledUsage_CL`. The Query API groups by one tag at a time, so
+  the script asks per deployment and checks that three independent totals agree per day,
+  resource, meter and unit. If they don't, it writes no Claude rows for that subscription and the
+  job fails, so a wrong copy never reaches the workbook. *Observed, not documented (2026-12-03):
+  as a managed identity, one query shape returned twice the input tokens' CCU; this check catches
+  it.*
+- Azure Monitor's daily token totals per Foundry resource, deployment and model for the last
+  `-MetricsDays` days (default 93, Azure Monitor's retention), to `FoundryTokenMetrics_CL`.
+- Each deployment's model, version and type (SKU), to `FoundryDeployments_CL`, so a deleted
+  deployment keeps its type.
+
+All three keep `historyRetentionInDays` (default 400), so a closed quarter stays auditable after
+Azure Monitor has dropped the metrics.
 
 **When the script changes,** open the runbook, select **Edit** > **Edit in portal**, paste the
 new script, test it with **DryRun**, and publish it. The schedule and its values stay.
@@ -559,7 +588,7 @@ Invoke-RestMethod -Method Post -Uri $uri -Headers @{ Authorization = "Bearer $to
 
 ## Part 5: Use the workbook
 
-The workbook has six tabs:
+The workbook has seven tabs:
 
 | Tab | What it answers |
 |---|---|
@@ -567,6 +596,7 @@ The workbook has six tabs:
 | **Daily** | Which day differs, and which requests are behind it? |
 | **Requests** | Does each gateway record match Foundry's logs? |
 | **Not comparable** | What's billed that token logs can't explain, and what's logged but billed elsewhere? |
+| **Claude (CCU)** | Does Claude's bill carry the contracted discount? Billed CCU against the same tokens at Anthropic's list rates ([how it works](claude-ccu-audit.md)). |
 | **Data checks** | Is every source present, and has the usage log gained new fields? |
 | **How to read this** | The statuses and data sources, inside the workbook. |
 
@@ -654,7 +684,7 @@ What to do for each status:
 | **Logged, not billed** | Often a model billed without a `deployment` tag. Look for it on **Not comparable**. |
 | **Billed, not logged** | Check that the diagnostic setting was on for the whole window. |
 | **Not billed (expected)** | Microsoft-Decision-1 output tokens, which aren't billed. No action. |
-| **Billed elsewhere** | Claude, billed on Azure Marketplace. Audit it separately ([guide](request-level-metering.md#claude-is-billed-differently)). |
+| **Billed elsewhere** | Claude, billed in CCU or on Azure Marketplace. Audit it on the **Claude (CCU)** tab (Step 6). |
 
 **Select a row** to show it day by day underneath, in **The selected row, by UTC day**.
 
@@ -698,10 +728,35 @@ counterpart. They're not errors in the comparison, but audit them separately:
 - **Other services:** Speech, trial tokens.
 - **No deployment tag:** billed rows with no `deployment` tag, so they can't be matched to a
   deployment.
-- **Billed elsewhere:** Claude.
+- **Billed elsewhere:** Claude, audited on the **Claude (CCU)** tab.
 - **Not billed (expected):** Microsoft-Decision-1 output.
 
 The **Reason** column explains each row.
+
+### Step 6: Check Claude's discount on the Claude (CCU) tab
+
+Claude bills in Claude Consumption Units (CCU), and a negotiated discount shows only as fewer CCU.
+This tab rebuilds what the same tokens cost at Anthropic's list rates and compares. The
+[Claude (CCU) audit](claude-ccu-audit.md) explains the method and every status.
+
+1. **Read the status tiles first.** *Token metrics copied* and *Claude's bill copied* should read
+   *n of n*; *Completeness* says whether every row could be compared.
+2. **Enter your contracted discount** in **Contracted discount**, as `model=percent` pairs, for
+   example `claude-opus-5-5=20, claude-sonnet-5=15`, or `*=20` for every model not listed. Leave
+   `none` to compare with list price.
+3. **Read the headline:** effective discount, contracted discount, the difference in percentage
+   points and the verdict. It's assessed only when at least 95% of billed CCU is compared.
+4. **Select a row** of the main table to see it by UTC day, and use **Largest gaps against the
+   contract** to find the days to raise with support.
+5. **Keep the rates current.** Anthropic's list rates are in the **Claude list rates** parameter,
+   read from [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Add a model
+   there when you deploy a new one; until then its rows read *No rate*, never zero.
+
+**The same audit in Azure Monitor dashboards with Grafana.** Deploy it with
+`Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard`, then open **Azure Monitor > Dashboards with
+Grafana > claude-ccu-billing-audit**. It runs the tab's queries with the same parameters as Grafana
+variables; its rates are in the hidden `rates` variable (**Edit > Settings > Variables**). See
+[the dashboard with Grafana](claude-ccu-audit.md#the-dashboard-with-grafana).
 
 ### Run the live demo
 
@@ -775,6 +830,9 @@ in an existing one), the data collection rule, the upload role and the workbook.
 | `-UploaderObjectId` | | None | More identities to get Monitoring Metrics Publisher on the rule, such as your gateway and the Automation identity. Your signed-in identity always gets it. |
 | `-Tags` | | `@{ purpose = 'foundry-billing-audit' }` | Tags for a new resource group and new resources |
 | `-SkipWorkbook` | | Off | Deploy the tables and the rule only |
+| `-CopyIdentityObjectId` | | None | The daily copy's identity, for example the Automation account's managed identity. It gets Monitoring Metrics Publisher on the rule and Monitoring Reader on each Foundry resource. Needs Owner or User Access Administrator on the resources. |
+| `-GrafanaDashboard` | | Off | Also deploy the Claude (CCU) dashboard to Azure Monitor dashboards with Grafana, with [grafana-dashboard.bicep](../billing-audit/grafana-dashboard.bicep). Registers the `Microsoft.Dashboard` resource provider if needed. |
+| `-GrafanaDashboardName` | | `claude-ccu-billing-audit` | Name of the dashboard resource |
 | `-WhatIf` | | Off | Find everything and run `az deployment group what-if` (when the resource group exists), but change nothing |
 
 ### Copy-FoundryBilledUsage.ps1
@@ -793,6 +851,8 @@ the identity by itself.
 | `-To` | | Yesterday (UTC) | Last UTC day to copy, included |
 | `-FoundryResourceId` | | Every Foundry resource | Resource IDs separated by commas. Only for inspection; see [the rules](#first-copy-from-your-computer). |
 | `-CostType` | | `ActualCost` | `ActualCost` or `AmortizedCost`. `AmortizedCost` spreads reservations over their term. |
+| `-MetricsDays` | | 93 | UTC days of token metrics to copy, ending yesterday, from 0 to 93. 0 skips the Claude (CCU) copy. |
+| `-SkipClaude` | | Off | Skip Claude's billed CCU, the token metrics and the deployments |
 | `-DryRun` | | Off | Read and summarize, write nothing |
 | `-OutFile` | | None | Also save the rows to this JSON file |
 
@@ -891,10 +951,11 @@ A six-step live demo:
 | Parameter | Default | Description |
 |---|---|---|
 | `location` | The resource group's region | Region for the rule, the workbook and a new workspace. It must be the audit workspace's region. |
-| `workspaceName` | `law-foundry-billing-audit` | Workspace for the two tables |
+| `workspaceName` | `law-foundry-billing-audit` | Workspace for the tables |
 | `createWorkspace` | `true` | `false` to use an existing workspace in the resource group |
 | `existingWorkspaceResourceId` | Empty | An existing workspace in any resource group or subscription. Overrides `workspaceName` and `createWorkspace`. The tables go there through [audit-tables.bicep](../billing-audit/audit-tables.bicep). |
-| `tableRetentionInDays` | 90 | Retention of the two tables |
+| `tableRetentionInDays` | 90 | Retention of `FoundryBilledUsage_CL` and `FoundryGatewayRequests_CL` |
+| `historyRetentionInDays` | 400 | Retention of `FoundryTokenMetrics_CL`, `FoundryDeployments_CL` and `FoundryClaudeBilledUsage_CL`, which keep token metrics past Azure Monitor's 93 days |
 | `dataCollectionRuleName` | `dcr-foundry-billing-audit` | Name of the data collection rule |
 | `uploaders` | `[]` | Identities that get Monitoring Metrics Publisher on the rule: `{ objectId, principalType }`, where `principalType` is `User`, `ServicePrincipal` or `Group` |
 | `workbookDisplayName` | `Foundry billing audit` | Workbook name. It also sets the workbook's resource name, so a redeploy updates the same workbook. |
@@ -910,8 +971,26 @@ A six-step live demo:
 - `logsIngestionEndpoint`
 - `workbookResourceId`
 
-**A new workspace** is created on the pay-as-you-go tier with 30 days' retention. The two audit
-tables keep their own retention, `tableRetentionInDays`.
+**A new workspace** is created on the pay-as-you-go tier with 30 days' retention. The audit
+tables keep their own retention, `tableRetentionInDays` and `historyRetentionInDays`.
+
+### grafana-dashboard.bicep
+
+Deploys [grafana/claude-ccu-dashboard.json](../billing-audit/grafana/claude-ccu-dashboard.json) as a
+`Microsoft.Dashboard/dashboards` resource with its `dashboardDefinitions/default` child (API version
+2026-09-01). `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` runs it after `main.bicep`, and fills
+in the dashboard's two placeholders, `__AUDIT_WORKSPACE_ID__` and `__WORKBOOK_URL__`, first: a Bicep
+`replace()` can't, because ARM limits a string in a template expression to 131,072 characters.
+
+| Parameter | Default | Description |
+|---|---|---|
+| `location` | The resource group's region | Region of the dashboard |
+| `name` | `claude-ccu-billing-audit` | Name of the dashboard resource |
+| `serializedData` | Required | The dashboard JSON, placeholders filled in |
+| `dashboardTags` | `Claude,CCU,Billing audit` | Tags shown in **Dashboards with Grafana**, set as the Azure tag `GrafanaDashboardTags` |
+| `tags` | `{}` | Other tags for the dashboard |
+
+**Output:** `dashboardResourceId`.
 
 ## Troubleshooting
 
@@ -939,6 +1018,13 @@ tables keep their own retention, `tableRetentionInDays`.
 | A whole resource looks unbilled for some days | A copy limited by `-FoundryResourceId` became the newest copy of those days. Run a full copy for those days. |
 | An Automation job fails in under a second with *An unhandled exception occurred.* and no output | The parameters can't be bound, for example an older copy of the script with array parameters. Import the current script, and check the parameter names on the job's **Input** tab. |
 | **Start** or **Link to schedule** is greyed out after you publish | Reopen the runbook from the **Runbooks** list. |
+| The copy fails with *Claude billing not copied for: ... Cost Management's totals didn't add up* | The per-deployment split of Claude's bill didn't match Cost Management's totals, so nothing was written for that subscription and the previous copy stays the latest. Run it again later; if it persists, run it locally with `-DryRun`, read the warnings, and report it. |
+| The copy fails with *Token metrics not copied for: ...* | The copy identity needs Monitoring Reader on those Foundry resources: rerun the deploy script with `-CopyIdentityObjectId`. |
+| The Claude (CCU) tab reads *No rate* for a model | Add the model to the **Claude list rates** parameter (and the dashboard's `rates` variable). |
+| The Claude (CCU) tab reads *No deployment type* | The deployment was deleted before the first copy recorded its type. Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types**. |
+| The Claude (CCU) tab shows no token metrics | Check *Token metrics copied* in its status tiles, and that the copy ran after the Monitoring Reader roles applied (up to 30 minutes). |
+| The dashboard with Grafana says *Failed to load dashboard* | The dashboard JSON is malformed, for example after a hand edit. Redeploy it from the repository with `-GrafanaDashboard`; the repository's CI checks its structure. |
+| Dashboard panels show an access error or no data for one viewer | Its panels run as the viewer. Give them Log Analytics Reader on the audit workspace. |
 
 ## Remove everything
 
@@ -946,15 +1032,16 @@ tables keep their own retention, `tableRetentionInDays`.
    1. Under **Shared Resources** > **Schedules**, set the schedule's **Enabled** to **No**, then
       delete it. The portal deletes only disabled schedules.
    2. Delete the runbook.
-   3. Remove the identity's two role assignments: on the subscriptions or management group, and
-      on the rule. Do this before you delete the account: role assignments outlive a deleted
+   3. Remove the identity's role assignments: on the subscriptions or management group, on the
+      rule, and Monitoring Reader on the Foundry resources. Do this before you delete the account: role assignments outlive a deleted
       identity and show as *Identity not found*
       ([Learn](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations#maintenance)).
    4. Delete the Automation account, if you created it only for this.
 2. **Remove the gateway's upload.** Stop it, and remove its role assignment on the rule.
 3. **Delete the audit resources.** Delete the resource group if you created it only for the audit.
-   Otherwise delete the workbook, the data collection rule, the role assignments on the rule, and
-   the workspace, or only the two `_CL` tables if you used an existing workspace.
+   Otherwise delete the workbook, the dashboard with Grafana (if you deployed it), the data
+   collection rule, the role assignments on the rule, and the workspace, or only the `_CL` tables
+   if you used an existing workspace.
 
 ## Sources
 

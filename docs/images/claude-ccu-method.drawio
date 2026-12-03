@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio">
+  <diagram id="claude-ccu-method" name="How the Claude (CCU) tab checks the discount">
+    <mxGraphModel dx="1600" dy="882" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1600" pageHeight="882" background="#FFFFFF" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="bg" value="Background (locked)" style="locked=1;" parent="0"/>
+        <mxCell id="1" value="Diagram" parent="0"/>
+        <mxCell id="frame" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=none;" vertex="1" parent="bg">
+          <mxGeometry x="0" y="0" width="1600" height="882" as="geometry"/>
+        </mxCell>
+        <mxCell id="title" value="How the Claude (CCU) tab checks the discount" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=24;fontColor=#2B3A4A;spacing=0;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="28" y="14" width="1000" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="cap" value="Per UTC day, deployment and token type" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=16;fontColor=#3E6A9E;spacing=0;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="70" width="700" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="A" value="&lt;b style=&quot;font-size:18px;&quot;&gt;Tokens&lt;/b&gt;&lt;br&gt;(Azure Monitor&lt;br&gt;metrics)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="30" y="104" width="180" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="op1" value="×" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
+          <mxGeometry x="218" y="166" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="B" value="&lt;b&gt;Anthropic list price for that token type&lt;br&gt;(USD per 1M tokens).&lt;/b&gt;&lt;br&gt;Cache writes: 5-minute = 1.25x input, 1-hour = 2x input;&lt;br&gt;cache read: the model's listed cache-read rate" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="262" y="104" width="440" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="op2" value="×" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
+          <mxGeometry x="710" y="166" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x for Claude 4.6&lt;br&gt;and later models (Anthropic pricing).&lt;br&gt;Earlier models: no multiplier stated,&lt;br&gt;so they are compared at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="754" y="104" width="360" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="op3" value="÷" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
+          <mxGeometry x="1122" y="166" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="D" value="&lt;b style=&quot;font-size:18px;&quot;&gt;$0.01&lt;/b&gt;&lt;br&gt;per CCU" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1166" y="104" width="130" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="op4" value="=" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
+          <mxGeometry x="1304" y="166" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="E" value="&lt;b style=&quot;font-size:18px;&quot;&gt;Expected CCU at list&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=2.5;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1348" y="104" width="222" height="160" as="geometry"/>
+        </mxCell>
+        <mxCell id="F" value="&lt;b style=&quot;font-size:17px;&quot;&gt;Billed CCU&lt;/b&gt;&lt;br&gt;(Cost Management, by deployment,&lt;br&gt;model and usage type)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="30" y="296" width="420" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="Gx" value="&lt;b&gt;Effective discount&lt;/b&gt;&lt;br&gt;&lt;b&gt;= 1 - billed CCU / expected CCU at list&lt;/b&gt;&lt;br&gt;(summed over the days compared)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=2.5;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="296" width="420" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-FG" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#3E6A9E;strokeWidth=2;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="F" target="Gx">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e-EG" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#3E6A9E;strokeWidth=2;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.7357142857142858;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="E" target="Gx">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Hx" value="&lt;b&gt;Compare with your contracted discount,&lt;/b&gt;&lt;br&gt;within a tolerance (default 2 percentage points)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=16;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="465" width="420" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-GH" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#3E6A9E;strokeWidth=2;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="Gx" target="Hx">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="oc" value="Status" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.2;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=16;fontStyle=1;fontColor=#3E6A9E;" vertex="1" parent="1">
+          <mxGeometry x="30" y="424" width="1070" height="178" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg-ok" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.2;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+          <mxGeometry x="730" y="10" width="22" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg-ok-t" value="OK" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
+          <mxGeometry x="758" y="6" width="60" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg-inv" value="" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=2;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+          <mxGeometry x="830" y="10" width="22" height="16" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg-inv-t" value="Investigate" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
+          <mxGeometry x="858" y="6" width="120" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="o1" value="&lt;b&gt;List price&lt;br&gt;(no discount)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;when no contract&lt;br&gt;is entered&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+          <mxGeometry x="16" y="40" width="185" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="o2" value="&lt;b&gt;Discount as contracted&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+          <mxGeometry x="213" y="40" width="185" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="o5" value="&lt;b&gt;Timing shift (offset date)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;when an out-of-tolerance gap&lt;br&gt;of at least 0.01 CCU is offset&lt;br&gt;at least 80% by the opposite&lt;br&gt;gap on the adjacent day&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="oc">
+          <mxGeometry x="410" y="40" width="250" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="o3" value="&lt;b&gt;Discount differs&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=3;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+          <mxGeometry x="672" y="40" width="185" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="o4" value="&lt;b&gt;Billed above list / below list (investigate)&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#ECEAF6;strokeColor=#7A6FAF;strokeWidth=3;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
+          <mxGeometry x="869" y="40" width="185" height="124" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-HO" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#3E6A9E;strokeWidth=2;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="Hx" target="oc">
+          <mxGeometry relative="1" as="geometry">
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="we" value="Worked example (synthetic): a Claude 4.6-or-later model, illustrative rates" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#EEF3FA;strokeColor=#3E6A9E;strokeWidth=1.5;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=18;fontStyle=1;fontColor=#3E6A9E;" vertex="1" parent="1">
+          <mxGeometry x="30" y="626" width="1540" height="244" as="geometry"/>
+        </mxCell>
+        <mxCell id="w1" value="&lt;b&gt;Input:&lt;/b&gt; 2,000,000 tokens × $3.00 per 1M = $6.00 → &lt;b&gt;600 CCU&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=18;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="we">
+          <mxGeometry x="26" y="50" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="w2" value="&lt;b&gt;Output:&lt;/b&gt; 400,000 tokens × $15.00 per 1M = $6.00 → &lt;b&gt;600 CCU&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=18;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="we">
+          <mxGeometry x="26" y="102" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="w3" value="&lt;b&gt;US Data Zone Standard:&lt;/b&gt; (600 + 600) × 1.1 = &lt;b&gt;1,320 CCU expected at list&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=18;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="we">
+          <mxGeometry x="26" y="154" width="740" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="we-div" value="" style="rounded=0;html=1;fillColor=#3E6A9E;strokeColor=none;opacity=35;" vertex="1" parent="we">
+          <mxGeometry x="782" y="54" width="2" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="w4" value="&lt;b&gt;Billed:&lt;/b&gt; 1,056 CCU → effective discount = 1 - 1,056 / 1,320 = &lt;b&gt;20.0%&lt;/b&gt;" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=18;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="we">
+          <mxGeometry x="806" y="50" width="720" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="w5" value="&lt;b&gt;Contracted:&lt;/b&gt; 20% →" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=18;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="we">
+          <mxGeometry x="806" y="102" width="176" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="w5c" value="&lt;b&gt;Discount as contracted&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=17;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="we">
+          <mxGeometry x="984" y="105" width="236" height="38" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

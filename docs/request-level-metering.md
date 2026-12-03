@@ -1102,6 +1102,14 @@ billed tokens, also at list price.
 
 ### Claude is billed differently
 
+> **Update (2026-12-03):** Cost Management now associates CCU-billed Claude consumption with the
+> Foundry resource, with model and usage-type breakdowns
+> ([Claude cost visibility](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#claude-cost-visibility)).
+> *Observed, not documented:* in the tenants we audited, this applied from 1 November 2026. The
+> billing audit's **Claude (CCU)** tab audits it per model, token type and UTC day: see the
+> [Claude (CCU) audit](claude-ccu-audit.md). The rest of this section describes the earlier
+> Marketplace billing, which still applies to older days.
+
 Claude isn't billed on the Foundry resource. It's billed on Azure Marketplace resources in the
 same resource group, in Claude Consumption Units (CCU). A call's tokens are priced at
 Anthropic's per-model rates, discounts are applied, and the dollar amount is converted at

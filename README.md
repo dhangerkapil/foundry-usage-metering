@@ -16,6 +16,7 @@ users what they are consuming and what it costs.
 | Measure token **totals and cost** across publishers, price tokens from the Retail Prices API, and parse each publisher's usage block | **This README** and its two scripts |
 | Meter **each request** behind your own gateway: record `apim-request-id`, join it to Foundry's diagnostic logs, and total usage by user, model, project, resource, region or subscription | **[Request-level metering guide](docs/request-level-metering.md)**: step-by-step setup with tested commands and queries, a demo script and access control |
 | **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then the **[implementation guide](docs/billing-audit-implementation-guide.md)** to deploy its workbook and scripts |
+| Check that **Claude's bill carries your negotiated discount**: billed CCU against the same tokens at Anthropic's list rates, per model, token type and UTC day, in the workbook or an Azure Monitor dashboard with Grafana | **[Claude (CCU) audit](docs/claude-ccu-audit.md)**, then the **[Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md)** to present it |
 | **Keep daily token counts** past Azure Monitor's 93 days, per Foundry resource, deployment and model, including Claude's cache reads and writes | **[Export the token metrics](#export-the-token-metrics-before-they-expire)** with [`Export-FoundryTokenMetrics.ps1`](billing-audit/Export-FoundryTokenMetrics.ps1). Read-only; run it before the oldest days drop off |
 | See where a model call and an **agent** call show up, step by step in the portal and by command | **[Demo walkthrough](docs/demo-walkthrough.md)** |
 | Decide between Foundry's built-in **AI Gateway** and your own gateway, by user, request, project, subscription and other levels | **[AI Gateway comparison](docs/ai-gateway-comparison.md)** |
@@ -267,41 +268,49 @@ tier can succeed at the standard rate without any error. Note that `grok-4.3` **
 
 ---
 
-## Anthropic bills through Azure Marketplace
+## Claude bills in Claude Consumption Units (CCU)
 
-Claude is **not billed on the Foundry account at all.** Its charges land on Marketplace SaaS
-resources (`MeterCategory` = `SaaS`), so a Cost Management query scoped to the account shows
-**zero** Claude spend. This is the single most surprising thing in the whole system.
+Claude in Foundry bills in **Claude Consumption Units (CCU)** at a fixed $0.01 each. Tokens are
+converted to CCU at Anthropic's list rates, and a negotiated discount (an Azure Marketplace private
+offer) is applied in that conversion, so the invoice shows it **only as fewer CCU**, never as a
+discount line ([How tokens become CCU](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#how-tokens-become-ccu)).
+That is why "are we getting the discount we negotiated?" needs an audit: compare the CCU billed with
+the CCU the same tokens cost at list.
 
-- New deployments bill in **Claude Consumption Units (CCU)** — the meter names the plan and the
-  hosting (`Azure hosted` / `Anthropic hosted`), **never the model**.
-- Deployments created before CCU billing went GA keep a per-model token plan, with meters like
-  `Claude Sonnet 4.6 - msft-sonnet-4-6-flat-100 - paygo-inference-input-tokens`. On
-  `claude-sonnet-4-6` that plan reconciled to **within 0.2%** of Azure Monitor.
-- The rows carry **no deployment tag**, so they cannot be joined to `ModelDeploymentName`.
-- Every Claude SaaS resource observed was named
-  `<Claude name, cut to 15 chars>-<first 15 chars of the account internalId>-<32 hex digits>`.
-  The middle segment ties a resource to its account. **The Claude name does not identify the
-  deployment** — `claude-opus-5`'s usage was billed on a resource named `claude-opus-5-5-…`.
-- These SaaS resources are **absent from ARM and from Resource Graph**. You can only see them
-  through Cost Management.
+Where the charges land changed, and the audit handles both:
 
-Three consequences for a metering system:
+- **Now:** Cost Management associates CCU-billed Claude consumption with the **Foundry resource**,
+  with model and usage-type breakdowns (input, output, cache), at the prices you pay, private-offer
+  pricing included ([Claude cost visibility](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#claude-cost-visibility),
+  [Analyze Claude costs](https://learn.microsoft.com/azure/foundry/how-to/analyze-costs-cost-management#analyze-claude-costs)).
+  The rows carry the `deployment` tag, so they join to Azure Monitor's token metrics per deployment.
+  *Observed, not documented (2026-12-03): in the tenants we audited, CCU rows moved to the Foundry
+  resource on 1 November 2026, with the model and usage type as tags.*
+- **Before:** CCU charges landed on Marketplace SaaS resources (`MeterCategory` = `SaaS`), absent
+  from ARM and Resource Graph, with **no deployment tag and no model**. A Cost Management query
+  scoped to the Foundry account showed zero Claude spend. The audit compares those days per
+  resource group, as totals.
+- **Per-model plans:** deployments created before CCU billing keep a per-model token plan, with
+  meters like `Claude Sonnet 4.6 - msft-sonnet-4-6-flat-100 - paygo-inference-input-tokens`. These
+  bill tokens, not CCU, so the audit compares their token counts (on `claude-sonnet-4-6` they
+  reconciled to **within 0.2%** of Azure Monitor).
+
+What that means for a metering system:
 
 1. **Anthropic has no Retail Prices meter.** Its absence is correct, not a coverage gap.
-2. **Derived cost (`billed ÷ tokens`) is impossible for Claude.** Not hard — impossible. The
-   billed figure has no model grain.
-3. **Token counts are still exact.** Monitor and the inline `usage` block both report Claude
-   tokens precisely. Only the per-model *dollar* figure is unavailable.
+   `Get-TokenPrice` returns `BilledOutsideRetailAPI` for Anthropic, and `Get-NearRealTimeCost` tags
+   those rows `BillingModel = Marketplace`.
+2. **Expected cost comes from Anthropic's price list.** Expected CCU = tokens × list rate ÷ $0.01,
+   × 1.1 on US Data Zone Standard for Claude 4.6 and later ([Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing),
+   checked 2026-12-03).
+3. **Token counts are exact.** Azure Monitor and the inline `usage` block both report Claude tokens
+   precisely, so billed CCU ÷ expected CCU gives the discount the bill implies.
 
-`Get-TokenPrice` returns `BilledOutsideRetailAPI` for Anthropic, and `Get-NearRealTimeCost`
-tags those rows `BillingModel = Marketplace`.
-
-CCU rates: <https://aka.ms/ccu-pricing> (resolves to
-`platform.claude.com/docs/en/about-claude/pricing`, verified 2026-10-07).
+The [Claude (CCU) audit](docs/claude-ccu-audit.md) does this every day: the billing audit's
+workbook has a **Claude (CCU)** tab, and an optional Azure Monitor dashboard with Grafana shows the
+same numbers. To present it, follow the [Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md).
 
 ---
-
 ## Azure Monitor
 
 ### Measured freshness
@@ -962,6 +971,7 @@ The documents are in [`docs/`](docs) and listed in the table at the top. The cod
 | [`Invoke-ProviderMeteringDemo.ps1`](Invoke-ProviderMeteringDemo.ps1) | Re-runs this README's provider findings against your own Foundry resource and marks each one PASS or DIFFERS |
 | [`docs/Invoke-RequestMeteringDemo.ps1`](docs/Invoke-RequestMeteringDemo.ps1) | Runs Steps 4 to 6 of the request-level guide as a live demo |
 | [`billing-audit/`](billing-audit) | The billing audit: Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-implementation-guide.md#script-reference)). Also the standalone [token-metrics export](#export-the-token-metrics-before-they-expire) |
+| [`billing-audit/grafana/`](billing-audit/grafana) | The Claude (CCU) dashboard for Azure Monitor dashboards with Grafana, deployed by [`grafana-dashboard.bicep`](billing-audit/grafana-dashboard.bicep) ([how](docs/claude-ccu-audit.md#the-dashboard-with-grafana)) |
 | [`docs/images/`](docs/images) | The request-level guide's flow diagram, as PNG, SVG and draw.io source |
 
 **`Get-FoundryUsageTelemetry.ps1`** — the telemetry tiers:

@@ -1,6 +1,7 @@
 # Local state / output
 *.json
 !**/package.json
+!billing-audit/grafana/*.json
 *.log
 .vscode/
 .idea/

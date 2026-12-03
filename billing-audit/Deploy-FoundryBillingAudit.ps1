@@ -15,11 +15,16 @@
        -Location, or in the region of the existing resource group. No region is assumed.
     4. Deploys main.bicep into -ResourceGroup, which is created if it doesn't exist (an existing
        group and its tags are left alone): the workspace, or the tables in an existing workspace
-       in any resource group or subscription; the tables FoundryBilledUsage_CL and
-       FoundryGatewayRequests_CL; the data collection rule; Monitoring Metrics Publisher on the
+       in any resource group or subscription; the tables FoundryBilledUsage_CL,
+       FoundryGatewayRequests_CL, FoundryTokenMetrics_CL, FoundryDeployments_CL and
+       FoundryClaudeBilledUsage_CL; the data collection rule; Monitoring Metrics Publisher on the
        rule for the uploaders; and the workbook, with its subscriptions, workspaces and Foundry
        resources filled in.
-    5. Prints the values the copy script and your gateway need.
+    5. Gives -CopyIdentityObjectId Monitoring Reader on each Foundry resource, for the token metrics.
+    6. With -GrafanaDashboard, deploys the Claude (CCU) dashboard to Azure Monitor dashboards with
+       Grafana, reading the same workspace as the workbook. Registers the Microsoft.Dashboard
+       resource provider in -SubscriptionId if needed.
+    7. Prints the values the copy script and your gateway need.
 
     Run it with -WhatIf first to see what it finds and what it would change.
 
@@ -76,11 +81,25 @@
     your gateway's identity and the Automation account's identity. The signed-in identity is
     always added.
 
+.PARAMETER CopyIdentityObjectId
+    Object ID of the identity that runs the daily copy, for example the Automation account's
+    system-assigned managed identity. It gets Monitoring Metrics Publisher on the data collection
+    rule, and Monitoring Reader on each Foundry resource so it can read the token metrics and the
+    deployments. Assigning roles needs Owner, or User Access Administrator, on the resources.
+
 .PARAMETER Tags
     Tags for new resources.
 
 .PARAMETER SkipWorkbook
     Deploy the tables and the rule only.
+
+.PARAMETER GrafanaDashboard
+    Also deploy grafana/claude-ccu-dashboard.json as a dashboard in Azure Monitor > Dashboards
+    with Grafana, in -ResourceGroup. No Azure Managed Grafana instance is needed. Its panels run
+    as the person viewing them, so viewers need read access to the audit workspace.
+
+.PARAMETER GrafanaDashboardName
+    Name of the dashboard resource. Default claude-ccu-billing-audit.
 
 .EXAMPLE
     ./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId 00000000-0000-0000-0000-000000000000 `
@@ -123,8 +142,11 @@ param(
     [string] $DataCollectionRuleName = 'dcr-foundry-billing-audit',
     [string] $WorkbookDisplayName = 'Foundry billing audit',
     [string[]] $UploaderObjectId,
+    [string[]] $CopyIdentityObjectId,
     [hashtable] $Tags = @{ purpose = 'foundry-billing-audit' },
-    [switch] $SkipWorkbook
+    [switch] $SkipWorkbook,
+    [switch] $GrafanaDashboard,
+    [string] $GrafanaDashboardName = 'claude-ccu-billing-audit'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -132,6 +154,7 @@ $ProgressPreference    = 'SilentlyContinue'
 $here         = $PSScriptRoot
 $templateFile = Join-Path $here 'main.bicep'
 $workbookFile = Join-Path $here 'foundry-billing-audit.workbook'
+$grafanaFile  = Join-Path $here 'grafana\claude-ccu-dashboard.json'
 
 function Invoke-AzJson {
     param([Parameter(Mandatory)][string[]] $Arguments)
@@ -308,8 +331,22 @@ else {
 }
 
 $uploaders = @(@{ objectId = $me.ObjectId; principalType = $me.Type })
-foreach ($id in @(Split-List $UploaderObjectId | Where-Object { $_ -ne $me.ObjectId })) {
+$copyIdentities = @(Split-List $CopyIdentityObjectId)
+foreach ($id in @(@(Split-List $UploaderObjectId) + $copyIdentities | Where-Object { $_ -ne $me.ObjectId } | Select-Object -Unique)) {
     $uploaders += @{ objectId = $id; principalType = 'ServicePrincipal' }
+}
+# An identity that already has Monitoring Metrics Publisher on the rule, for example from the portal, keeps that
+# assignment: the template assigning it again under another name would fail with RoleAssignmentExists.
+$dcrId = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroup/providers/Microsoft.Insights/dataCollectionRules/$DataCollectionRuleName"
+if ($rg -and (Invoke-Arm "$dcrId`?api-version=2023-03-11" -AllowNotFound)) {
+    $publishers = @(Invoke-Arm "$dcrId/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01&`$filter=atScope()" |
+        Where-Object { $_.properties.scope -eq $dcrId -and $_.properties.roleDefinitionId -like '*/3913510d-42f4-4e42-8a64-420c390055eb' } |
+        ForEach-Object { $_.properties.principalId })
+    $already = @($uploaders | Where-Object { $_.objectId -in $publishers })
+    if ($already) {
+        Write-Host "Already Monitoring Metrics Publisher on the rule, kept as is: $(($already | ForEach-Object { $_.objectId }) -join ', ')."
+        $uploaders = @($uploaders | Where-Object { $_.objectId -notin $publishers })
+    }
 }
 
 $serialized = ''
@@ -335,6 +372,21 @@ if (-not $SkipWorkbook) {
     }
     if ($set -ne $defaults.Count) { throw "Expected $($defaults.Count) workbook parameters to set, found $set. Is $workbookFile the right file?" }
     $serialized = $wb | ConvertTo-Json -Depth 100 -Compress
+}
+
+# The dashboard JSON from the repo; its placeholders are filled in after the main deployment.
+$grafana = ''
+if ($GrafanaDashboard) {
+    $grafana = (Get-Content -Path $grafanaFile -Raw).Replace("`r`n", "`n")
+    foreach ($placeholder in '__AUDIT_WORKSPACE_ID__', '__WORKBOOK_URL__') {
+        if (-not $grafana.Contains($placeholder)) { throw "$grafanaFile has no $placeholder placeholder. Is it the dashboard from the repo?" }
+    }
+    $provider = Invoke-AzJson @('provider', 'show', '--subscription', $SubscriptionId, '--namespace', 'Microsoft.Dashboard')
+    if ($provider.registrationState -ne 'Registered' -and $PSCmdlet.ShouldProcess("Microsoft.Dashboard in subscription $SubscriptionId", 'Register the resource provider')) {
+        Write-Host 'Registering the Microsoft.Dashboard resource provider (a few minutes) ...'
+        az provider register --subscription $SubscriptionId --namespace Microsoft.Dashboard --wait --output none
+        if ($LASTEXITCODE -ne 0) { throw 'Registering Microsoft.Dashboard failed. It needs permission to register resource providers, for example Contributor on the subscription.' }
+    }
 }
 
 $paramFile = Join-Path ([IO.Path]::GetTempPath()) "foundry-billing-audit-params-$([guid]::NewGuid().ToString('n')).json"
@@ -374,6 +426,9 @@ try {
             (($whatIf -join "`n") | ConvertFrom-Json -Depth 50).changes | Where-Object { $_.changeType -ne 'Ignore' } |
                 ForEach-Object { Write-Host ('  {0,-8} {1}' -f $_.changeType, $_.resourceId) }
         }
+        if ($GrafanaDashboard) {
+            Write-Host "Then grafana-dashboard.bicep would deploy Microsoft.Dashboard/dashboards/$GrafanaDashboardName in $ResourceGroup, with the audit workspace and the workbook link filled in." -ForegroundColor Cyan
+        }
         return [pscustomobject]@{
             SubscriptionId          = $SubscriptionId
             ResourceGroup           = $ResourceGroup
@@ -383,6 +438,8 @@ try {
             FoundryResources        = $foundryIds
             FoundrySubscriptions    = $foundrySubs
             LogsWorkspaceResourceId = $logsWorkspaces
+            MonitoringReaderFor     = $copyIdentities
+            GrafanaDashboard        = $(if ($GrafanaDashboard) { $GrafanaDashboardName } else { '' })
         }
     }
     Write-Host "Deploying to $ResourceGroup in $Location ..."
@@ -392,7 +449,53 @@ finally {
     Remove-Item -Path $paramFile -ErrorAction SilentlyContinue -WhatIf:$false
 }
 
+# Monitoring Reader on each Foundry resource for the copy identity: the token metrics and the deployments.
+# The assignment name is derived from scope, identity and role, so running the script again changes nothing.
+$monitoringReaderRoleId = '43d0d8ad-25c7-4714-9337-8ba259a9fe05'
+foreach ($principal in $copyIdentities) {
+    foreach ($scope in $foundryIds) {
+        $name = [guid]::new([Security.Cryptography.MD5]::HashData([Text.Encoding]::UTF8.GetBytes("$($scope.ToLowerInvariant())|$principal|$monitoringReaderRoleId"))).ToString()
+        $body = @{ properties = @{
+            roleDefinitionId = "/subscriptions/$($scope.Split('/')[2])/providers/Microsoft.Authorization/roleDefinitions/$monitoringReaderRoleId"
+            principalId = $principal; principalType = 'ServicePrincipal' } } | ConvertTo-Json -Depth 5 -Compress
+        $r = Invoke-WebRequest -Method Put -Uri "https://management.azure.com$scope/providers/Microsoft.Authorization/roleAssignments/$($name)?api-version=2022-04-01" `
+            -Headers @{ Authorization = "Bearer $script:ArmToken" } -ContentType 'application/json' -Body $body -SkipHttpErrorCheck
+        if ($r.StatusCode -in 200, 201) { continue }
+        if ($r.StatusCode -eq 409 -and $r.Content -match 'RoleAssignmentExists') { continue }
+        throw "Couldn't give $principal Monitoring Reader on $($scope.Split('/')[-1]) (HTTP $($r.StatusCode)): $($r.Content)"
+    }
+    Write-Host "Monitoring Reader for $principal on $($foundryIds.Count) Foundry resource(s)."
+}
+
 $o = $deployment.properties.outputs
+
+# The Claude (CCU) dashboard, in its own template: ARM template functions can't edit a string this long.
+$grafanaId = ''
+if ($GrafanaDashboard) {
+    $workbookUrl = if ($o.workbookResourceId.value) { "https://portal.azure.com/#resource$($o.workbookResourceId.value)/workbook" } else { '' }
+    $definition = $grafana.Replace('__AUDIT_WORKSPACE_ID__', $o.workspaceResourceId.value).Replace('__WORKBOOK_URL__', $workbookUrl)
+    $grafanaParams = Join-Path ([IO.Path]::GetTempPath()) "foundry-billing-audit-grafana-$([guid]::NewGuid().ToString('n')).json"
+    @{
+        '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
+        contentVersion = '1.0.0.0'
+        parameters     = @{
+            location       = @{ value = $Location }
+            name           = @{ value = $GrafanaDashboardName }
+            serializedData = @{ value = $definition }
+            tags           = @{ value = $Tags }
+        }
+    } | ConvertTo-Json -Depth 20 | Set-Content -Path $grafanaParams -Encoding utf8 -WhatIf:$false
+    try {
+        Write-Host "Deploying the dashboard $GrafanaDashboardName to Azure Monitor dashboards with Grafana ..."
+        $g = Invoke-AzJson @('deployment', 'group', 'create', '--name', "foundry-billing-audit-grafana-$([DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))",
+            '--subscription', $SubscriptionId, '--resource-group', $ResourceGroup, '--template-file', (Join-Path $here 'grafana-dashboard.bicep'), '--parameters', "@$grafanaParams")
+        $grafanaId = $g.properties.outputs.dashboardResourceId.value
+    }
+    finally {
+        Remove-Item -Path $grafanaParams -ErrorAction SilentlyContinue -WhatIf:$false
+    }
+}
+
 $result = [pscustomobject]@{
     SubscriptionId                = $SubscriptionId
     ResourceGroup                 = $ResourceGroup
@@ -405,6 +508,7 @@ $result = [pscustomobject]@{
     DataCollectionRuleImmutableId = $o.dataCollectionRuleImmutableId.value
     LogsIngestionEndpoint         = $o.logsIngestionEndpoint.value
     WorkbookResourceId            = $o.workbookResourceId.value
+    GrafanaDashboardResourceId    = $grafanaId
 }
 
 Write-Host 'Next: copy billed usage for every subscription with Foundry resources (role assignments can take up to 30 minutes to apply):' -ForegroundColor Cyan
@@ -412,5 +516,8 @@ Write-Host ("  ./billing-audit/Copy-FoundryBilledUsage.ps1 -SubscriptionId '{0}'
     $result.FoundrySubscriptions, $result.DataCollectionRuleImmutableId, $result.LogsIngestionEndpoint)
 if ($result.WorkbookResourceId) {
     Write-Host "Workbook: https://portal.azure.com/#@$tenantId/resource$($result.WorkbookResourceId)/workbook" -ForegroundColor Cyan
+}
+if ($result.GrafanaDashboardResourceId) {
+    Write-Host "Dashboard with Grafana: https://portal.azure.com/#@$tenantId/resource$($result.GrafanaDashboardResourceId) (select Open Dashboard with Grafana)" -ForegroundColor Cyan
 }
 $result
