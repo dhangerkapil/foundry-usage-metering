@@ -5747,6 +5747,18 @@
               {
                 "matcher": {
                   "id": "byName",
+                  "options": "Resource"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 170
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
                   "options": "Check"
                 },
                 "properties": [
@@ -5800,6 +5812,10 @@
                 },
                 "properties": [
                   {
+                    "id": "custom.width",
+                    "value": 105
+                  },
+                  {
                     "id": "decimals",
                     "value": 0
                   },
@@ -5819,6 +5835,10 @@
                   "options": "RequestLogRequests"
                 },
                 "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 105
+                  },
                   {
                     "id": "decimals",
                     "value": 0
@@ -5840,6 +5860,10 @@
                 },
                 "properties": [
                   {
+                    "id": "custom.width",
+                    "value": 75
+                  },
+                  {
                     "id": "displayName",
                     "value": "Days with logs"
                   }
@@ -5851,6 +5875,10 @@
                   "options": "LastLog"
                 },
                 "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 165
+                  },
                   {
                     "id": "displayName",
                     "value": "Last log (UTC)"
@@ -5864,6 +5892,10 @@
                 },
                 "properties": [
                   {
+                    "id": "custom.width",
+                    "value": 80
+                  },
+                  {
                     "id": "displayName",
                     "value": "Days with billing"
                   }
@@ -5875,6 +5907,10 @@
                   "options": "WindowDays"
                 },
                 "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 75
+                  },
                   {
                     "id": "displayName",
                     "value": "Days in window"
@@ -5888,12 +5924,32 @@
                 },
                 "properties": [
                   {
+                    "id": "custom.width",
+                    "value": 95
+                  },
+                  {
                     "id": "decimals",
                     "value": 2
                   },
                   {
                     "id": "displayName",
                     "value": "Billed cost"
+                  },
+                  {
+                    "id": "unit",
+                    "value": "locale"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Currency"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 75
                   }
                 ]
               },
@@ -5903,6 +5959,10 @@
                   "options": "LastCopy"
                 },
                 "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 165
+                  },
                   {
                     "id": "displayName",
                     "value": "Last copy (UTC)"
@@ -5915,6 +5975,10 @@
                   "options": "GatewayRecords"
                 },
                 "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 90
+                  },
                   {
                     "id": "decimals",
                     "value": 0
@@ -5983,7 +6047,7 @@
               },
               "queryType": "Azure Log Analytics",
               "azureLogAnalytics": {
-                "query": "// Fields in Foundry's usage log. A field the audit doesn't know may carry tokens billed on their own meter.\nlet windowStart = startofday($__timeFrom());\nlet windowEnd = min_of(startofday($__timeTo()), startofday(now()) - 1d);\nlet known = dynamic(['modelDeploymentName', 'modelName', 'modelVersion', 'streamType', 'promptTokens', 'cachedTokens', 'cacheWriteTokens',\n    'generatedTokens', 'longContextPromptTokens', 'longContextCachedTokens', 'longContextCacheWriteTokens', 'longContextGeneratedTokens',\n    'timeToFirstTokenMs', 'timeToLastTokenMs']);\nlet used = dynamic(['promptTokens', 'cachedTokens', 'cacheWriteTokens', 'generatedTokens']);\nunion ${logs:csv}\n| where TimeGenerated >= windowStart and TimeGenerated < windowEnd\n| where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category == 'AzureOpenAIRequestUsage'\n| where _ResourceId in~ (${foundry:singlequote})\n| summarize arg_max(TimeGenerated, properties_s) by CorrelationId, _ResourceId\n| extend u = parse_json(properties_s)\n| summarize Requests = count(), FirstSeen = min(TimeGenerated), LongContextTokens = sum(tolong(u.longContextPromptTokens[0]) + tolong(u.longContextGeneratedTokens[0]))\n    by KeySet = tostring(bag_keys(u))\n| mv-expand Field = parse_json(KeySet) to typeof(string)\n| summarize Requests = sum(Requests), FirstSeen = min(FirstSeen), LongContextTokens = sum(LongContextTokens) by Field\n| extend Use = case(\n    Field in (used), 'Used: token counts compared with the bill',\n    Field startswith 'longContext', iff(LongContextTokens > 0, 'Check: long-context tokens present; confirm they are inside the totals', 'Known: long-context split (0 in this window)'),\n    Field in (known), 'Known: not a billed quantity',\n    'NEW: not known to this workbook; check whether it is billed separately')\n| project Field, Use, Requests, FirstSeen\n| order by Use asc, Field asc",
+                "query": "// Fields in Foundry's usage log. A field the audit doesn't know may carry tokens billed on their own meter.\nlet windowStart = startofday($__timeFrom());\nlet windowEnd = min_of(startofday($__timeTo()), startofday(now()) - 1d);\nlet known = dynamic(['modelDeploymentName', 'modelName', 'modelVersion', 'streamType', 'promptTokens', 'cachedTokens', 'cacheWriteTokens',\n    'generatedTokens', 'longContextPromptTokens', 'longContextCachedTokens', 'longContextCacheWriteTokens', 'longContextGeneratedTokens',\n    'timeToFirstTokenMs', 'timeToLastTokenMs']);\nlet used = dynamic(['promptTokens', 'cachedTokens', 'cacheWriteTokens', 'generatedTokens']);\nunion ${logs:csv}\n| where TimeGenerated >= windowStart and TimeGenerated < windowEnd\n| where ResourceProvider == 'MICROSOFT.COGNITIVESERVICES' and Category == 'AzureOpenAIRequestUsage'\n| where _ResourceId in~ (${foundry:singlequote})\n| summarize arg_max(TimeGenerated, properties_s) by CorrelationId, _ResourceId\n| extend u = parse_json(properties_s)\n| summarize Requests = count(), FirstSeen = min(TimeGenerated), LongContextTokens = sum(tolong(u.longContextPromptTokens[0]) + tolong(u.longContextGeneratedTokens[0])),\n    CacheWrite12hTokens = sum(coalesce(tolong(u.cacheWriteTokens12h), tolong(u.cacheWriteTokens12h[0])))\n    by KeySet = tostring(bag_keys(u))\n| mv-expand Field = parse_json(KeySet) to typeof(string)\n| summarize Requests = sum(Requests), FirstSeen = min(FirstSeen), LongContextTokens = sum(LongContextTokens), CacheWrite12hTokens = sum(CacheWrite12hTokens) by Field\n| extend Use = case(\n    Field in (used), 'Used: token counts compared with the bill',\n    Field startswith 'longContext', iff(LongContextTokens > 0, 'Check: long-context tokens present; confirm they are inside the totals', 'Known: long-context split (0 in this window)'),\n    Field == 'cacheWriteTokens12h', iff(CacheWrite12hTokens > 0, 'Check: 12-hour cache-write tokens present; check whether they are billed on their own meter', 'Known: 12-hour cache write (0 in this window)'),\n    Field in (known), 'Known: not a billed quantity',\n    'NEW: not known to this workbook; check whether it is billed separately')\n| project Field, Use, Requests, FirstSeen\n| order by Use asc, Field asc",
                 "resources": [
                   "$workspace"
                 ],
