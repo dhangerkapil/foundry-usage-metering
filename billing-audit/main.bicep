@@ -5,9 +5,15 @@
 //     or subscription
 //   - FoundryBilledUsage_CL: Cost Management's billed quantity and cost per day, deployment and meter
 //   - FoundryGatewayRequests_CL: your API gateway's own record of each request (optional)
-//   - a data collection rule that accepts both through the Logs Ingestion API
+//   - FoundryTokenMetrics_CL: Azure Monitor's daily token totals per deployment, model and metric
+//   - FoundryDeployments_CL: each deployment's model, version and type (SKU) from Azure Resource Manager
+//   - FoundryClaudeBilledUsage_CL: Claude's billed CCU per day, deployment, model and usage type
+//   - a data collection rule that accepts all five through the Logs Ingestion API
 //   - Monitoring Metrics Publisher on that rule for the identities that upload rows
 //   - the workbook, in Azure Monitor > Workbooks
+//
+// The Claude (CCU) dashboard for Azure Monitor dashboards with Grafana is a separate template,
+// grafana-dashboard.bicep, deployed after this one (Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard).
 //
 // Deploy it with Deploy-FoundryBillingAudit.ps1, which fills in the workbook's default
 // workspaces and Foundry resources. See docs/billing-audit-implementation-guide.md.
@@ -24,10 +30,15 @@ param createWorkspace bool = true
 @description('Resource ID of an existing workspace in any resource group or subscription. When set, the tables are added to it, its settings aren\'t changed, and no workspace is created.')
 param existingWorkspaceResourceId string = ''
 
-@description('Retention for the two custom tables, in days. An audit compares closed months, so keep at least 90.')
+@description('Retention for FoundryBilledUsage_CL and FoundryGatewayRequests_CL, in days. An audit compares closed months, so keep at least 90.')
 @minValue(30)
 @maxValue(730)
 param tableRetentionInDays int = 90
+
+@description('Retention for FoundryTokenMetrics_CL, FoundryDeployments_CL and FoundryClaudeBilledUsage_CL, in days. Azure Monitor keeps token metrics for 93 days; these tables keep them, and Claude\'s bill, for longer.')
+@minValue(30)
+@maxValue(730)
+param historyRetentionInDays int = 400
 
 @description('Name of the data collection rule.')
 param dataCollectionRuleName string = 'dcr-foundry-billing-audit'
@@ -87,11 +98,57 @@ var gatewayTableColumns = concat([
   { name: 'TimeGenerated', type: 'dateTime', description: 'When the gateway received the response (timestamp_utc).' }
 ], gatewayFields)
 
+var tokenMetricsColumns = [
+  { name: 'TimeGenerated', type: 'dateTime', description: 'When the copy job read this row from Azure Monitor (UTC).' }
+  { name: 'RunId', type: 'string', description: 'One ID per copy run. The workbook uses the latest run for each Foundry resource and day.' }
+  { name: 'Day', type: 'dateTime', description: 'The UTC day of the total (midnight).' }
+  { name: 'SubscriptionId', type: 'string', description: 'Subscription of the Foundry resource.' }
+  { name: 'FoundryResourceId', type: 'string', description: 'Resource ID of the Foundry resource, lowercase.' }
+  { name: 'Deployment', type: 'string', description: 'ModelDeploymentName dimension, lowercase. Empty on (copy coverage) rows.' }
+  { name: 'Model', type: 'string', description: 'ModelName dimension.' }
+  { name: 'Metric', type: 'string', description: 'Metric name in the REST API, for example InputTokens or cacheReadInputTokens. (copy coverage) marks a day that was copied.' }
+  { name: 'Tokens', type: 'long', description: 'The day\'s total (aggregation Total).' }
+]
+
+var deploymentColumns = [
+  { name: 'TimeGenerated', type: 'dateTime', description: 'When the copy job read the deployment from Azure Resource Manager (UTC).' }
+  { name: 'RunId', type: 'string', description: 'One ID per copy run.' }
+  { name: 'SubscriptionId', type: 'string', description: 'Subscription of the Foundry resource.' }
+  { name: 'FoundryResourceId', type: 'string', description: 'Resource ID of the Foundry resource, lowercase.' }
+  { name: 'Deployment', type: 'string', description: 'Deployment name, lowercase.' }
+  { name: 'Model', type: 'string', description: 'Model name, for example claude-opus-5-5.' }
+  { name: 'ModelVersion', type: 'string', description: 'Model version.' }
+  { name: 'ModelFormat', type: 'string', description: 'Model format (publisher), for example OpenAI or Anthropic.' }
+  { name: 'Sku', type: 'string', description: 'Deployment type, for example GlobalStandard or DataZoneStandard.' }
+  { name: 'Capacity', type: 'int', description: 'Deployment capacity.' }
+  { name: 'CreatedAt', type: 'dateTime', description: 'When the deployment was created (systemData.createdAt).' }
+]
+
+var claudeBilledColumns = [
+  { name: 'TimeGenerated', type: 'dateTime', description: 'When the copy job read this row from Cost Management (UTC).' }
+  { name: 'RunId', type: 'string', description: 'One ID per copy run. The workbook uses the latest run for each subscription and day.' }
+  { name: 'UsageDate', type: 'dateTime', description: 'The billed day (UTC midnight).' }
+  { name: 'SubscriptionId', type: 'string', description: 'Subscription of the billed row.' }
+  { name: 'ResourceId', type: 'string', description: 'Resource of the billed row, lowercase: the Foundry resource, or a Marketplace SaaS resource. Empty on (copy coverage) rows.' }
+  { name: 'Deployment', type: 'string', description: 'Value of the deployment tag, lowercase. Empty when the row has none.' }
+  { name: 'Model', type: 'string', description: 'Value of the model tag. Empty when the row has none.' }
+  { name: 'UsageType', type: 'string', description: 'Value of the usage_type tag, for example input-tokens or cache-read-tokens. Empty when the row has none.' }
+  { name: 'Meter', type: 'string', description: 'Cost Management meter name.' }
+  { name: 'UnitOfMeasure', type: 'string', description: 'Meter unit, for example per 1 ccu.' }
+  { name: 'Quantity', type: 'real', description: 'Billed quantity in UnitOfMeasure.' }
+  { name: 'Cost', type: 'real', description: 'Billed cost in the billing currency, before credits and taxes.' }
+  { name: 'Currency', type: 'string', description: 'Billing currency.' }
+  { name: 'CostType', type: 'string', description: 'ActualCost or AmortizedCost.' }
+]
+
 // Table schemas spell the type dateTime; data collection rule streams spell it datetime.
 var billedStreamColumns = map(billedColumns, c => { name: c.name, type: toLower(c.type) })
 var gatewayStreamColumns = concat([
   { name: 'timestamp_utc', type: 'datetime' }
 ], map(gatewayFields, f => { name: f.name, type: f.type }))
+var tokenMetricsStreamColumns = map(tokenMetricsColumns, c => { name: c.name, type: toLower(c.type) })
+var deploymentStreamColumns = map(deploymentColumns, c => { name: c.name, type: toLower(c.type) })
+var claudeBilledStreamColumns = map(claudeBilledColumns, c => { name: c.name, type: toLower(c.type) })
 
 resource newWorkspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (createWorkspace && empty(existingWorkspaceResourceId)) {
   name: workspaceName
@@ -115,8 +172,12 @@ module tables 'audit-tables.bicep' = {
   params: {
     workspaceName: last(split(workspaceId, '/'))
     tableRetentionInDays: tableRetentionInDays
+    historyRetentionInDays: historyRetentionInDays
     billedColumns: billedColumns
     gatewayColumns: gatewayTableColumns
+    tokenMetricsColumns: tokenMetricsColumns
+    deploymentColumns: deploymentColumns
+    claudeBilledColumns: claudeBilledColumns
   }
   dependsOn: [
     newWorkspace
@@ -129,13 +190,22 @@ resource dataCollectionRule 'Microsoft.Insights/dataCollectionRules@2023-03-11' 
   tags: tags
   kind: 'Direct'
   properties: {
-    description: 'Accepts billed usage and gateway records for the Foundry billing audit.'
+    description: 'Accepts billed usage, gateway records, token metrics, deployments and Claude billing for the Foundry billing audit.'
     streamDeclarations: {
       'Custom-FoundryBilledUsage': {
         columns: billedStreamColumns
       }
       'Custom-FoundryGatewayRequests': {
         columns: gatewayStreamColumns
+      }
+      'Custom-FoundryTokenMetrics': {
+        columns: tokenMetricsStreamColumns
+      }
+      'Custom-FoundryDeployments': {
+        columns: deploymentStreamColumns
+      }
+      'Custom-FoundryClaudeBilledUsage': {
+        columns: claudeBilledStreamColumns
       }
     }
     destinations: {
@@ -158,6 +228,24 @@ resource dataCollectionRule 'Microsoft.Insights/dataCollectionRules@2023-03-11' 
         destinations: [ 'auditWorkspace' ]
         transformKql: 'source | extend TimeGenerated = timestamp_utc | project-away timestamp_utc'
         outputStream: 'Custom-FoundryGatewayRequests_CL'
+      }
+      {
+        streams: [ 'Custom-FoundryTokenMetrics' ]
+        destinations: [ 'auditWorkspace' ]
+        transformKql: 'source'
+        outputStream: 'Custom-FoundryTokenMetrics_CL'
+      }
+      {
+        streams: [ 'Custom-FoundryDeployments' ]
+        destinations: [ 'auditWorkspace' ]
+        transformKql: 'source'
+        outputStream: 'Custom-FoundryDeployments_CL'
+      }
+      {
+        streams: [ 'Custom-FoundryClaudeBilledUsage' ]
+        destinations: [ 'auditWorkspace' ]
+        transformKql: 'source'
+        outputStream: 'Custom-FoundryClaudeBilledUsage_CL'
       }
     ]
   }

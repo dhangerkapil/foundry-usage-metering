@@ -327,9 +327,11 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
 - **Some billing isn't per token, so it can't be audited from token logs.** Examples are
   provisioned throughput (billed per hour), hosted agent compute, Speech, and trial tokens. These
   appear under *Not comparable*.
-- **Claude is billed elsewhere.** It's billed on Azure Marketplace resources in Claude Consumption
-  Units. Its logged input excludes cache reads and writes. Audit it with the method in the
-  [guide](request-level-metering.md#claude-is-billed-differently).
+- **Claude is audited on its own tab.** It's billed in Claude Consumption Units, on the Foundry
+  resource with model and usage-type tags (earlier, on Azure Marketplace resources), and its logged
+  input excludes cache reads and writes. The workbook's **Claude (CCU)** tab compares billed CCU
+  with Azure Monitor's token metrics at Anthropic's list rates, per model, token type and UTC day,
+  and against your contracted discount: see the [Claude (CCU) audit](claude-ccu-audit.md).
 - **Service tier isn't logged.** Flex and Priority have their own meters, but the logs don't
   record the tier, so the summary blends their rates per deployment. Record `service_tier` in your
   gateway to split them.

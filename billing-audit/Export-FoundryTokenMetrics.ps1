@@ -169,8 +169,9 @@ function Get-ResourceTokenRows($Account, [hashtable] $Deployments, [datetime] $F
         foreach ($m in @($result.value)) {
             $metric = @($Metrics.Keys | Where-Object { $_ -eq $m.name.value })[0]
             if (-not $metric) { continue }
-            if ($m.errorCode -and $m.errorCode -ne 'Success') { Write-Warning "$($Account.name) $($metric): $($m.errorCode) $($m.errorMessage)"; continue }
-            if (@($m.timeseries).Count -ge $Top) { Write-Warning "$($Account.name) $($metric): $Top deployment and model pairs returned, the most one request allows. Some may be missing." }
+            # Keep what came back, but don't let an incomplete answer pass as a complete export.
+            if ($m.errorCode -and $m.errorCode -ne 'Success') { Write-Warning "$($Account.name) $($metric): $($m.errorCode) $($m.errorMessage)"; $script:Incomplete.Add("$($Account.name) $metric $($timespan): $($m.errorCode)"); continue }
+            if (@($m.timeseries).Count -ge $Top) { Write-Warning "$($Account.name) $($metric): $Top deployment and model pairs returned, the most one request allows. Some may be missing."; $script:Incomplete.Add("$($Account.name) $metric $($timespan): $Top series, the most one request returns") }
             foreach ($series in @($m.timeseries)) {
                 $dims = @{}
                 foreach ($mv in @($series.metadatavalues)) { $dims[$mv.name.value.ToLowerInvariant()] = $mv.value }
@@ -235,6 +236,7 @@ $rows = [System.Collections.Generic.List[object]]::new()
 $summary = [System.Collections.Generic.List[object]]::new()
 $noTokenDays = [ordered]@{}
 $failed = [System.Collections.Generic.List[string]]::new()
+$script:Incomplete = [System.Collections.Generic.List[string]]::new()
 
 foreach ($a in $accounts.Values) {
     $deployments = @{}
@@ -298,7 +300,10 @@ foreach ($name in $noTokenDays.Keys) {
     if ($missing.Count -eq $dayCount) { Write-Host "${name}: no tokens on any day." }
     elseif ($missing.Count) { Write-Host ("{0}: no tokens on {1} day(s): {2}." -f $name, $missing.Count, (Format-DayRanges $missing)) }
 }
+if ($script:Incomplete.Count) {
+    Write-Warning ("Incomplete: {0}. The CSV has the rest; export these again, or with fewer days." -f ($script:Incomplete -join '; '))
+}
 if ($failed.Count) {
     Write-Warning ("Not exported: {0}. Check that you have Reader or Monitoring Reader on them." -f ($failed -join ', '))
-    exit 1
 }
+if ($failed.Count -or $script:Incomplete.Count) { exit 1 }
