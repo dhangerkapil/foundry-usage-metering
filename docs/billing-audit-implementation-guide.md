@@ -18,8 +18,10 @@ Plan for about an hour of work spread over a day. New role assignments take up t
 apply, and billing data arrives a day late.
 
 - [Before you start](#before-you-start)
+  - [What needs Foundry's diagnostic setting, and what doesn't](#what-needs-foundrys-diagnostic-setting-and-what-doesnt)
 - [Part 1: Deploy the audit resources](#part-1-deploy-the-audit-resources)
-- [Part 2: Add the workbook by hand (only if needed)](#part-2-add-the-workbook-by-hand-only-if-needed)
+- [Part 2: Add the workbook or the dashboards by hand (only if needed)](#part-2-add-the-workbook-or-the-dashboards-by-hand-only-if-needed)
+  - [Add the two dashboards with Grafana](#add-the-two-dashboards-with-grafana)
 - [Part 3: Copy billed usage from Cost Management](#part-3-copy-billed-usage-from-cost-management)
 - [Part 4: Send your gateway's records](#part-4-send-your-gateways-records)
 - [Part 5: Use the workbook](#part-5-use-the-workbook)
@@ -73,9 +75,13 @@ Get-Help ./billing-audit/Copy-FoundryBilledUsage.ps1 -Full
 
 ### 3. Make sure Foundry's logs are flowing
 
-Every Foundry resource you audit needs a diagnostic setting that sends **Azure OpenAI Request
-Usage** and **Request and Response Logs** to a Log Analytics workspace. If you haven't done this,
-follow [Step 3 of the request-level metering guide](request-level-metering.md#step-3-turn-on-the-diagnostic-setting).
+The audit of Azure OpenAI and the other models billed in tokens compares Foundry's per-request
+logs with the bill. Every Foundry resource it audits needs a diagnostic setting that sends **Azure
+OpenAI Request Usage** and **Request and Response Logs** to a Log Analytics workspace. If you
+haven't done this, follow
+[Step 3 of the request-level metering guide](request-level-metering.md#step-3-turn-on-the-diagnostic-setting).
+The Claude (CCU) audit doesn't need these logs: see
+[What needs Foundry's diagnostic setting, and what doesn't](#what-needs-foundrys-diagnostic-setting-and-what-doesnt).
 
 **Check it.** Run this query in that workspace, under **Logs**:
 
@@ -90,6 +96,112 @@ AzureDiagnostics
 
 You should see a row for each Foundry resource that had traffic. The audit can only compare days
 the logs cover, so turn the setting on before the period you want to audit.
+
+### What needs Foundry's diagnostic setting, and what doesn't
+
+Foundry produces two kinds of monitoring data, and they reach Azure Monitor differently:
+
+- **Resource logs:** one row per request. Foundry generates them, but you must route them to a Log
+  Analytics workspace with a diagnostic setting before you can keep or query them
+  ([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#logs)).
+  The audit reads two categories, both in the `AzureDiagnostics` table
+  ([Learn](https://learn.microsoft.com/azure/foundry/openai/monitor-openai-reference#resource-logs)):
+  - `AzureOpenAIRequestUsage` (**Azure OpenAI Request Usage**), for OpenAI models and model-router;
+  - `RequestResponse` (**Request and Response Logs**), for the other models billed in tokens, such
+    as Grok, DeepSeek, Llama, Mistral and Cohere
+    ([why each](billing-audit.md#choose-the-log-source-per-model-and-drop-microsofts-internal-copies)).
+
+  A setting that sends the category group **allLogs** or **audit** includes both. *Observed, not
+  documented (2026-12-03): Learn's category tables don't list the groups, but the diagnostic
+  settings categories API lists `Audit` and `allLogs` for both categories, on Foundry resources in
+  two tenants. To check a resource:*
+
+  ```powershell
+  az rest --method get --url "https://management.azure.com<foundry-resource-id>/providers/Microsoft.Insights/diagnosticSettingsCategories?api-version=2021-05-01-preview" `
+      --query "value[?properties.categoryType=='Logs'].{category: name, groups: join(', ', properties.categoryGroups)}" -o table
+  ```
+- **Platform metrics:** token totals per deployment. Azure Monitor collects them with no
+  configuration ([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#metrics)).
+
+So only the features that read per-request logs need the diagnostic setting. Everything else reads
+the audit workspace, which the daily copy and your gateway fill through the Logs Ingestion API, or
+reads Azure Resource Graph.
+
+**Where each input comes from:**
+
+| Input | Source | Needs Foundry's diagnostic setting? |
+|---|---|---|
+| Tokens of each request | Foundry's resource logs, in the Foundry logs workspaces (`AzureDiagnostics`) | **Yes** |
+| Billed usage and cost, including Claude's billed CCU | Cost Management, copied daily to `FoundryBilledUsage_CL` and `FoundryClaudeBilledUsage_CL` | No |
+| Token totals per day, deployment and token type | Azure Monitor platform metrics, copied daily to `FoundryTokenMetrics_CL` | No |
+| Deployments: model and deployment type | Azure Resource Manager, copied daily to `FoundryDeployments_CL` | No |
+| Your gateway's record of each request | Your gateway, in `FoundryGatewayRequests_CL` ([Part 4](#part-4-send-your-gateways-records)) | No |
+| The lists of subscriptions, workspaces and Foundry resources | Azure Resource Manager and Azure Resource Graph | No |
+
+**The workbook:**
+
+| Tab | Item | Needs the setting? | Without it |
+|---|---|---|---|
+| (top) | **Subscriptions**, **Audit workspace**, **Foundry logs workspaces**, **Foundry resources** | No | The lists still fill: none of them reads the logs |
+| Audit summary | The tiles, **Logged against billed, per deployment and token type**, **The selected row, by UTC day** | **Yes** | The billed rows read *Billed, not logged*: there's nothing to compare them with |
+| Daily | **Billed against Foundry logs, priced, per UTC day**, **Per day and deployment (all token types)**, **Requests behind the selected day and deployment (500 most expensive)** | **Yes** | Only the billed side shows |
+| Requests | **Requests in the window, by result**, **One row per request (newest 2,000)**, **Every record for the apim-request-id above** | **Yes**, to compare | Your gateway's records still show, each as *Not in Foundry logs* (*Waiting for logs* for its first 15 minutes); a lookup finds only the gateway's record |
+| Not comparable | **Not comparable with token logs** | Partly | Rows that come from the bill still show; rows that come from the logs don't |
+| Claude (CCU) | Every item | No | Unchanged: it reads only the audit workspace |
+| Data checks | **Sources per Foundry resource** | No: it reads the logs when they're there | It flags the gap: *Billed but no Foundry logs: check the diagnostic setting and the Foundry logs workspaces.* |
+| Data checks | **Fields in Foundry's usage log (watch for new token fields)** | **Yes**, `AzureOpenAIRequestUsage` | Empty |
+| Data checks | **Copies of billed data from Cost Management** | No | Unchanged |
+| How to read this | Text | No | Unchanged |
+
+**The dashboard Foundry billing audit: Azure OpenAI and other models:** the same as the workbook's
+tabs, row by row:
+
+| Row | Panel | Needs the setting? |
+|---|---|---|
+| (top) | **Foundry resources** (Azure Resource Graph, as the viewer), **Foundry logs workspaces** (the list set at deployment) | No |
+| Audit summary | **Foundry resources in scope** | No |
+| Audit summary | The tiles and their notes, **Logged against billed, per deployment and token type**, **The selected row, by UTC day** | **Yes** |
+| Daily | Its three panels, as in the workbook | **Yes** |
+| Requests | **Request window (UTC)** | No |
+| Requests | **Requests in the window, by result**, **One row per request (newest 2,000)**, **Every record for the apim-request-id above** | **Yes**, to compare; gateway records show without it, as in the workbook |
+| Not comparable | **Not comparable with token logs** | Partly, as in the workbook |
+| Data checks | **Sources per Foundry resource** | No: it reads the logs when they're there, and flags a billed resource that has none |
+| Data checks | **Copies of billed data from Cost Management** | No |
+| Data checks | **Fields in Foundry's usage log (watch for new token fields)** | **Yes** |
+| How to read this | Text | No |
+
+**The dashboard Claude (CCU) billing audit:** no panel or variable needs the setting. It reads
+only `FoundryClaudeBilledUsage_CL`, `FoundryTokenMetrics_CL` and `FoundryDeployments_CL` in the
+audit workspace; even its **Foundry resources** list is a query on that copied data.
+
+**Why the difference:**
+
+- **The request-level audit needs each request.** It joins each request to your gateway's record
+  on `apim-request-id` (Foundry logs it as `CorrelationId`), lists the requests behind a day, and
+  separates cached input, which is billed at its own rate. Metrics can't do any of these: they're
+  totals with no request ID, and on the OpenAI path cached tokens are folded into `InputTokens`
+  while the cache metric stays `0`
+  ([measured](../README.md#2-cache-tokens-move-in-opposite-directions-by-publisher)).
+- **The Claude (CCU) audit needs only daily totals.** It compares per day, deployment, model and
+  token type, which the metrics already split: `cacheReadInputTokens`, `ephemeral5mInputTokens`
+  and `ephemeral1hInputTokens` carry Claude's cache reads and writes separately from `InputTokens`
+  ([measured](../README.md#2-cache-tokens-move-in-opposite-directions-by-publisher)). The daily
+  copy stores them in the audit workspace because Azure Monitor keeps platform metrics for 93 days
+  ([Learn](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics)).
+  Per-request logs were rejected for Claude
+  ([why](claude-ccu-audit.md#design-choices-and-what-we-rejected)).
+
+**If you audit only Claude,** you can skip the diagnostic setting. The deploy script then warns
+*No diagnostic setting sends AzureOpenAIRequestUsage to a workspace for: ...*, and if no workspace
+receives Foundry's logs, it sets **Foundry logs workspaces** to the audit workspace. The request-level
+tabs and dashboard then have no logs to compare with the bill.
+
+**Cost:** collecting data in a Log Analytics workspace has a cost, which depends on how much the
+diagnostic setting sends, so Learn recommends collecting only the categories you need
+([Foundry Models](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#configure-diagnostic-settings),
+[diagnostic settings](https://learn.microsoft.com/azure/azure-monitor/data-collection/diagnostic-settings#controlling-costs)).
+The audit uses `AzureOpenAIRequestUsage` for OpenAI models and model-router, and `RequestResponse`
+for the other models billed in tokens.
 
 ## Part 1: Deploy the audit resources
 
@@ -254,7 +366,8 @@ it stops if `-Location` names another region than the workspace's.
 
 [main.bicep](../billing-audit/main.bicep) deploys the same resources. Without a value for
 `workbookSerializedData`, it deploys no workbook; add the workbook in
-[Part 2](#part-2-add-the-workbook-by-hand-only-if-needed).
+[Part 2](#add-the-workbook), and the two dashboards with Grafana in
+[Add the two dashboards with Grafana](#add-the-two-dashboards-with-grafana).
 
 1. Create a parameters file, for example `billing-audit.parameters.json`:
 
@@ -299,9 +412,13 @@ the tables there through a nested deployment, so you need Log Analytics Contribu
 
 All parameters are listed under [main.bicep](#mainbicep) in the script reference.
 
-## Part 2: Add the workbook by hand (only if needed)
+## Part 2: Add the workbook or the dashboards by hand (only if needed)
 
-Skip this part if the deploy script deployed the workbook. You need it if:
+Skip this part if the deploy script deployed what you need.
+
+### Add the workbook
+
+You need this if:
 
 - you ran the deploy script with `-SkipWorkbook`,
 - you deployed `main.bicep` without the workbook,
@@ -335,6 +452,118 @@ Skip this part if the deploy script deployed the workbook. You need it if:
    4. Confirm ([Learn](https://learn.microsoft.com/entra/identity/monitoring-health/howto-use-workbooks#create-a-new-workbook)).
 10. To open it later, go to **Monitor** > **Workbooks**. It's listed under
     **Recently modified workbooks**.
+
+### Add the two dashboards with Grafana
+
+`Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` deploys both dashboards for you. You need this
+section if:
+
+- you ran the deploy script without `-GrafanaDashboard`,
+- you deployed `main.bicep` from your own pipeline ([Option B](#option-b-your-own-pipeline-with-mainbicep)),
+- you want the dashboards in another resource group or subscription.
+
+**The quickest way** is to run the deploy script again with the same parameters, plus
+`-GrafanaDashboard`. It's safe to rerun: it brings what it deployed back to the repository's
+versions and adds the two dashboards. That includes the workbook, so if you changed the deployed
+workbook in the portal, save your version as a copy first.
+
+**Otherwise, build the two dashboard files, then import or deploy them.** The dashboard JSON in
+the repository has placeholders for the audit workspace, the Foundry logs workspaces, where the
+Foundry resources list searches, and the links, so you can't import it as it is.
+[Build-GrafanaDashboard.ps1](#build-grafanadashboardps1) fills them in the same way as the deploy
+script. It reads nothing from Azure and changes nothing there.
+
+1. **Find the values.** Let the deploy script find them: run it with the parameters you deploy
+   with, plus `-WhatIf`. It changes nothing. As a deployment would, it finds the audit workspace
+   and its region, the subscriptions that have Foundry resources, and the fewest workspaces that
+   receive their logs, and returns them:
+
+   ```powershell
+   $plan = ./billing-audit/Deploy-FoundryBillingAudit.ps1 -SubscriptionId <subscription-id> `
+       -ResourceGroup <rg> -FoundrySubscriptionId <foundry-subscription-id> -WhatIf
+   $plan | Format-List AuditWorkspace, Location, LogsWorkspaceResourceId, FoundrySubscriptions
+   ```
+
+   Then find the tenant and the workbook. The second command lists the workbooks in the resource
+   group; use the billing audit workbook's ID. Skip it if you have no workbook.
+
+   ```powershell
+   az account show --subscription <subscription-id> --query tenantId -o tsv
+   az resource list --subscription <subscription-id> -g <rg> `
+       --resource-type Microsoft.Insights/workbooks --query "[].id" -o tsv
+   ```
+
+   **To enter the values by hand instead:**
+   - **Audit workspace:** `az monitor log-analytics workspace show --subscription <subscription-id> -g <rg> -n law-foundry-billing-audit --query id -o tsv`
+   - **Region:** the audit workspace's region, which is where the deploy script puts the dashboards.
+   - **Foundry logs workspaces:** for each Foundry resource, a workspace whose diagnostic setting
+     sends `AzureOpenAIRequestUsage`, or the category group `allLogs` or `audit`, which include it
+     ([details](#what-needs-foundrys-diagnostic-setting-and-what-doesnt)). One per resource is
+     enough. This lists each setting's workspace and logs:
+
+     ```powershell
+     az monitor diagnostic-settings list --subscription <subscription-id> --resource <foundry-resource-id> `
+         --query "[].{workspace: workspaceId, logs: join(', ', logs[?enabled].[category || categoryGroup][])}" -o table
+     ```
+
+     Leave them out if you audit only Claude.
+   - **Foundry subscriptions:** the subscriptions with the Foundry resources you audit.
+
+2. **Build the files:**
+
+   ```powershell
+   ./billing-audit/Build-GrafanaDashboard.ps1 -SubscriptionId <subscription-id> -ResourceGroup <rg> `
+       -TenantId <tenant-id> -WorkspaceResourceId $plan.AuditWorkspace -Location $plan.Location `
+       -LogsWorkspaceResourceId $plan.LogsWorkspaceResourceId -FoundrySubscriptionId $plan.FoundrySubscriptions `
+       -WorkbookResourceId <workbook-id>
+   ```
+
+   Narrow it as you narrowed the deploy script's search. Pass the same `-FoundryResourceGroup` or
+   `-FoundryLocation` values, or, if you used `-FoundryResourceId`, pass
+   `-FoundryResourceId $plan.FoundryResources`. They narrow the dashboard's **Foundry resources**
+   list the same way. If you deployed with `-Tags`, pass the same tags. Leave out
+   `-WorkbookResourceId` if you have no workbook; the link to it is then empty. With these values,
+   the files are identical to what the deploy script deploys.
+
+   It writes four files to `./grafana-dashboards`: `foundry-billing-audit.json` and
+   `claude-ccu-billing-audit.json` to import, and a `.parameters.json` for each to deploy with
+   Bicep. Each dashboard links to the other by its resource name, so create them with these names,
+   or set others with `-GrafanaAuditDashboardName` and `-GrafanaDashboardName`.
+
+3. **Import them in the Azure portal**
+   ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#import-grafana-dashboards-using-json)):
+   1. Open **Azure Monitor** > **Dashboards with Grafana**, then select **New** > **Import**.
+   2. Under **Import dashboard from File**, upload `foundry-billing-audit.json`, then select the
+      **Load** button below it.
+   3. Under **Review Options**, set **Title** to `foundry-billing-audit`, replacing the suggested
+      name, *Dashboard-* followed by the date. The title becomes the resource name, which the
+      other dashboard's link uses.
+   4. Choose the **Subscription** and **Resource Group** you built the files with. For **Region**,
+      choose the audit workspace's region (`$plan.Location`), where the deploy script puts the
+      dashboards. Then select **Import**. The dashboard opens.
+   5. Repeat with `claude-ccu-billing-audit.json` and the title `claude-ccu-billing-audit`.
+
+   **Or deploy them with Bicep,** for example from your pipeline:
+
+   ```powershell
+   az deployment group create --subscription <subscription-id> --resource-group <rg> `
+       --template-file billing-audit/grafana-dashboard.bicep `
+       --parameters '@grafana-dashboards/foundry-billing-audit.parameters.json'
+   az deployment group create --subscription <subscription-id> --resource-group <rg> `
+       --template-file billing-audit/grafana-dashboard.bicep `
+       --parameters '@grafana-dashboards/claude-ccu-billing-audit.parameters.json'
+   ```
+
+   Bicep also sets the tags that the **Dashboards with Grafana** gallery shows, such as *Billing
+   audit*. Imported dashboards don't get them.
+
+4. **Check them.** Open each dashboard and select the link to the other one at the top: it opens
+   that dashboard in a new browser tab. If it doesn't, check that both dashboards have the
+   resource names and the resource group the files were built with.
+
+**REJECTED: importing the repository's JSON as it is and setting the values in Grafana
+afterwards,** because the values sit in a hidden constant, two variables and two links, which is
+easy to get wrong by hand.
 
 ## Part 3: Copy billed usage from Cost Management
 
@@ -1184,6 +1413,49 @@ A six-step live demo:
 - **Logs workspaces:** the demo uses the workbook's **Foundry logs workspaces**, plus any
   workspace the called resource's diagnostic setting sends its usage log to.
 
+### Build-GrafanaDashboard.ps1
+
+Writes the two dashboards with Grafana with your values filled in, for
+[adding them by hand](#add-the-two-dashboards-with-grafana): `<name>.json` to import in the Azure
+portal, and `<name>.parameters.json` to deploy with [grafana-dashboard.bicep](#grafana-dashboardbicep).
+It fills in the placeholders the same way as `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard`:
+with the values that script's `-WhatIf` returns, and the same `-Tags`, its files are identical to
+what the deploy script deploys. It reads nothing from Azure and changes nothing there. It trims spaces and line breaks
+around each value, and stops on a value that isn't a resource ID of the right type, on quotes,
+backslashes or control characters, on a placeholder it doesn't know, and on output that isn't valid
+JSON.
+
+| Parameter | Required | Default | Description |
+|---|---|---|---|
+| `-SubscriptionId` | Yes | | Subscription the two dashboards go in |
+| `-ResourceGroup` | Yes | | Resource group the two dashboards go in |
+| `-TenantId` | Yes | | Directory (tenant) ID, for the links between the dashboards |
+| `-WorkspaceResourceId` | Yes | | Resource ID of the audit workspace: `AuditWorkspace` from the deploy script's `-WhatIf` |
+| `-LogsWorkspaceResourceId` | | The audit workspace, with a warning | Resource IDs of the workspaces that receive Foundry's logs, separated by commas: `LogsWorkspaceResourceId` from the deploy script's `-WhatIf` |
+| `-FoundrySubscriptionId` | | `-SubscriptionId` | Subscriptions in which the request-level dashboard lists Foundry resources from Azure Resource Graph: `FoundrySubscriptions` from the deploy script's `-WhatIf`. List them: `*` works only in the deploy script. |
+| `-FoundryResourceGroup` | | Every resource group | Only Foundry resources in these resource groups |
+| `-FoundryLocation` | | Every region | Only Foundry resources in these regions |
+| `-FoundryResourceId` | | None | Exactly these Foundry resources. Their subscriptions replace `-FoundrySubscriptionId`. Only if you deployed with `-FoundryResourceId`: then pass `FoundryResources` from the deploy script's `-WhatIf`. |
+| `-WorkbookResourceId` | | None | Resource ID of the workbook, for each dashboard's link to it. Without it, that link is empty. |
+| `-GrafanaAuditDashboardName` | | `foundry-billing-audit` | Resource name of the request-level dashboard |
+| `-GrafanaDashboardName` | | `claude-ccu-billing-audit` | Resource name of the Claude (CCU) dashboard. The script stops if both names are the same. |
+| `-Location` | | None, so the resource group's region | Region in the parameters files. The deploy script uses the audit workspace's region: `Location` from its `-WhatIf`. |
+| `-Tags` | | `@{ purpose = 'foundry-billing-audit' }` | Azure tags in the parameters files. Pass the deploy script's `-Tags` to match it. |
+| `-OutputFolder` | | `grafana-dashboards` | Folder for the four files, created if it doesn't exist |
+
+**Output:** one object per dashboard, with `Dashboard`, `Title`, `File` and `ParametersFile`.
+
+If your pipeline fills in the placeholders itself, this is what each one becomes:
+
+| Placeholder | Becomes | From |
+|---|---|---|
+| `__AUDIT_WORKSPACE_ID__` | The audit workspace's resource ID | `-WorkspaceResourceId` |
+| `__WORKBOOK_URL__` | `https://portal.azure.com/#resource<workbook-id>/workbook`, or empty | `-WorkbookResourceId` |
+| `__CLAUDE_DASHBOARD_URL__` and `__AUDIT_DASHBOARD_URL__` | The other dashboard's page: `https://portal.azure.com/#@<tenant-id>/resource/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.Dashboard/dashboards/<name>/monitorDashboard` | `-TenantId`, `-SubscriptionId`, `-ResourceGroup` and the other dashboard's name |
+| `"__FOUNDRY_SUBSCRIPTIONS__"`, quotes included | `"<subscription-id>","<subscription-id>"`, in lowercase | `-FoundrySubscriptionId`, or the subscriptions of `-FoundryResourceId` |
+| `__FOUNDRY_FILTER__` | Empty, or Resource Graph conditions that start with a space: ` and resourceGroup in~ ('<rg>')`, ` and location in~ ('<region>')`, or ` and id in~ ('<foundry-resource-id>', ...)` | `-FoundryResourceGroup`, `-FoundryLocation`, `-FoundryResourceId` |
+| `__LOGS_WORKSPACES__` | `<workspace-name> : workspace('<workspace-id>').AzureDiagnostics` for each logs workspace, separated by commas | `-LogsWorkspaceResourceId` |
+
 ### main.bicep
 
 | Parameter | Default | Description |
@@ -1218,16 +1490,19 @@ Deploys one dashboard to Azure Monitor dashboards with Grafana: a `Microsoft.Das
 resource with its `dashboardDefinitions/default` child (API version 2026-09-01).
 `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` runs it twice after `main.bicep`, once for each
 dashboard, and fills in each dashboard's placeholders first: a Bicep `replace()` can't, because ARM
-limits a string in a template expression to 131,072 characters.
+limits a string in a template expression to 131,072 characters. To run it yourself, build its
+parameters files with [Build-GrafanaDashboard.ps1](#build-grafanadashboardps1), which fills them in
+the same way.
 
-| Dashboard JSON | Resource name | `dashboardTags` the script passes | Placeholders the script fills in |
+| Dashboard JSON | Resource name | `dashboardTags` the scripts pass | Placeholders the scripts fill in |
 |---|---|---|---|
 | [grafana/foundry-billing-audit-dashboard.json](../billing-audit/grafana/foundry-billing-audit-dashboard.json) | `foundry-billing-audit`, or `-GrafanaAuditDashboardName` | `Azure OpenAI,Tokens,Billing audit` | `__AUDIT_WORKSPACE_ID__`, `__WORKBOOK_URL__`, `__CLAUDE_DASHBOARD_URL__`, `__FOUNDRY_SUBSCRIPTIONS__` and `__FOUNDRY_FILTER__` (where the Foundry resources list searches), and `__LOGS_WORKSPACES__` |
 | [grafana/claude-ccu-dashboard.json](../billing-audit/grafana/claude-ccu-dashboard.json) | `claude-ccu-billing-audit`, or `-GrafanaDashboardName` | `Claude,CCU,Billing audit` | `__AUDIT_WORKSPACE_ID__`, `__WORKBOOK_URL__` and `__AUDIT_DASHBOARD_URL__` |
 
 Each dashboard's link to the other one points at that dashboard's page in the Azure portal, in the
 same resource group, so deploy them together. The repository's CI checks that both JSON files load
-and keep their placeholders, and fails when a request-level query differs from the workbook's.
+and keep their placeholders, runs Build-GrafanaDashboard.ps1 and fails if it leaves any placeholder,
+and fails when a request-level query differs from the workbook's.
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -1250,6 +1525,7 @@ and keep their placeholders, and fails when a request-level query differs from t
 | *RequestDisallowedByAzure ... The selected region is currently not accepting new customers* | The region doesn't accept new resources of that type for your subscription. Choose another region in the same geography. |
 | The deploy script warns *Skipped subscription ...* | With `-FoundrySubscriptionId '*'`, you can see the subscription but can't list its resources. Ask for Reader, or ignore it. |
 | The workbook shows 0 or nothing everywhere | If **Audit summary** says *No logged or billed tokens in this window*, the audit window holds no usage for the selected resources: choose a longer or earlier one. Otherwise open **Data checks** and follow the **Check** column, and check **Foundry logs workspaces**. |
+| **Audit summary** shows *Billed, not logged* for every deployment of a Foundry resource | Foundry's logs aren't reaching the selected **Foundry logs workspaces**. **Data checks** > **Sources per Foundry resource** shows which resources: turn on their diagnostic setting, or select the workspaces it sends to ([what needs it](#what-needs-foundrys-diagnostic-setting-and-what-doesnt)). The Claude (CCU) tab doesn't use these logs. |
 | A parameter list is empty | You need Reader on the resources it lists, and the subscription selected in **Subscriptions**. |
 | *This query could not run because some parameters are not set* | Set the parameter the message names, usually **Foundry logs workspaces**. |
 | The copy fails with HTTP 403 from Cost Management | The identity needs Cost Management Reader on the subscription. Wait up to 30 minutes after assigning it. With `-SubscriptionId '*'`, such subscriptions are skipped with a warning instead. |
@@ -1270,7 +1546,9 @@ and keep their placeholders, and fails when a request-level query differs from t
 | The Claude (CCU) tab reads *No rate* for a model | Add the model to the **Claude list rates** parameter (and the dashboard's `rates` variable). |
 | The Claude (CCU) tab reads *No deployment type* | The deployment was deleted before the first copy recorded its type. Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types**. |
 | The Claude (CCU) tab shows no token metrics | Check *Token metrics copied* in its status tiles, and that the copy ran after the Monitoring Reader roles applied (up to 30 minutes). |
-| The dashboard with Grafana says *Failed to load dashboard* | The dashboard JSON is malformed, for example after a hand edit. Redeploy it from the repository with `-GrafanaDashboard`; the repository's CI checks its structure. |
+| The dashboard with Grafana says *Failed to load dashboard* | The dashboard JSON is malformed, for example after a hand edit. Redeploy it from the repository with `-GrafanaDashboard`, or build and import it again ([Add the two dashboards with Grafana](#add-the-two-dashboards-with-grafana)); the repository's CI checks its structure. |
+| An imported dashboard's link to the other dashboard doesn't open it | Each link uses the other dashboard's resource name and resource group. Import with **Title** set to the name the files were built with, or build them again with the right `-ResourceGroup`, `-GrafanaAuditDashboardName` and `-GrafanaDashboardName`, then import again. |
+| Build-GrafanaDashboard.ps1 stops with *... takes full resource IDs* | Pass the resource ID, not the name. [Add the two dashboards with Grafana](#add-the-two-dashboards-with-grafana) shows how to find each value. |
 | Dashboard panels show an access error or no data for one viewer | Its panels run as the viewer. For **Claude (CCU) billing audit**, give them [Log Analytics Reader](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac) (or Monitoring Reader, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) on the audit workspace. For **Foundry billing audit: Azure OpenAI and other models**, also on every Foundry logs workspace ([roles](#2-check-the-permissions)). |
 | **Foundry resources in scope** says *No Foundry resources listed in this scope* (request-level dashboard) | The dashboard's **Foundry resources** list is empty. Causes: an empty selection, or the deployment's `-FoundryResourceId`, `-FoundryResourceGroup` or `-FoundryLocation` filter leaves nothing; no read access to the Foundry resources (Azure Resource Graph lists only what the viewer can read, so workspace access alone shows none); or Resource Graph throttling the viewer (HTTP 429). The cost audit's panels then have nothing to assess, while **Copies of billed data from Cost Management** and the apim-request-id lookup keep their own scope. Fix: select **All** in **Foundry resources**; give Reader, or other read access, on the Foundry resources or a scope above them; deploy again if the filter or subscriptions are wrong; if Resource Graph is busy, reload in a minute ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#throttling)). The workbook can't reach this state: its **Foundry resources** parameter is required, so it asks for a value instead. |
 | The request-level dashboard's **Foundry resources** list misses some resources | Azure Resource Graph lists only the resources the viewer can read: give Reader, or other read access, on the missing Foundry resources or a scope above them. If the viewer can read them, the deployment's subscriptions or its `-FoundryResourceId`, `-FoundryResourceGroup` or `-FoundryLocation` filter leave them out: deploy again with the right scope. |
@@ -1317,6 +1595,10 @@ and keep their placeholders, and fails when a request-level query differs from t
 - [Query across resources, permissions](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required): read permission on each workspace queried, as Log Analytics Reader gives (checked 2026-12-03)
 - [Visualize Azure Monitor data with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview): dashboards with Grafana at no cost, Azure Monitor Logs and Azure Resource Graph as data sources, current-user authentication only, and the features not supported (checked 2026-12-03)
 - [Use Azure Monitor dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards): Reader to view a dashboard, Contributor to edit it, viewers need access to its data sources, Monitoring Reader named for Azure Monitor data, and dashboard tags from the Azure tag `GrafanaDashboardTags` (checked 2026-12-03)
+- [Import Grafana dashboards using JSON](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#import-grafana-dashboards-using-json): **New** > **Import**, the JSON file, **Load**, then a name, subscription, resource group and region (checked 2026-12-03)
+- [Monitor model deployments in Microsoft Foundry Models: logs](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#logs), [metrics](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#metrics) and [diagnostic settings](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#configure-diagnostic-settings): resource logs must be routed with a diagnostic setting before you can keep or query them; Azure Monitor collects the metrics with no configuration; collecting data in a Log Analytics workspace has a cost (checked 2026-12-03)
+- [Azure OpenAI monitoring data reference, resource logs](https://learn.microsoft.com/azure/foundry/openai/monitor-openai-reference#resource-logs): the categories `AzureOpenAIRequestUsage` (Azure OpenAI Request Usage) and `RequestResponse` (Request and Response Logs) (checked 2026-12-03)
+- [Diagnostic settings, controlling costs](https://learn.microsoft.com/azure/azure-monitor/data-collection/diagnostic-settings#controlling-costs): costs depend on the destination and the volume collected; collect only the categories you need (checked 2026-12-03)
 - [Manage access to Log Analytics workspaces](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac): Log Analytics Reader can view and search all monitoring data (checked 2026-12-03)
 - [Retention of metrics](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics): platform metrics "stored for **93 days**", and at most 30 days on one chart (*Live*, 2026-12-03)
 - [Metrics - List](https://learn.microsoft.com/rest/api/monitor/metrics/list): `top` "Defaults to 10", `interval` `P1D`, "Limit 20 metrics" per request (*Live*, 2026-12-03)
@@ -1358,3 +1640,16 @@ and keep their placeholders, and fails when a request-level query differs from t
   settled data. An independent reviewer's run of all 13 request-level queries in both test tenants
   found 0 differing rows. Details and limits are in
   [What we verified](billing-audit.md#what-we-verified).
+- *Live test*, 2026-12-03, adding the two dashboards by hand in both test tenants:
+  - **Build-GrafanaDashboard.ps1:** run as the guide shows, with the values from the deploy
+    script's `-WhatIf`, both files matched the dashboards the deploy script had deployed, and parsed
+    as strict JSON. With `-Location` from `-WhatIf` and the deployment's `-Tags`, the parameters
+    files also gave the deployed dashboards' region and tags. Its Foundry resources filter matched
+    the deploy script's `-WhatIf` for `-FoundryResourceGroup` with `-FoundryLocation`, and for
+    `-FoundryResourceId`.
+  - **Bicep:** both parameters files deployed with `grafana-dashboard.bicep`. The saved definitions
+    matched the files, and the dashboards loaded with data.
+  - **Portal import:** **New** > **Import** with each file, and **Title** set to its name, created
+    resources with those names. Both dashboards opened with data, their links opened each other
+    and the workbook, and **Export as JSON** gave back the same queries, variable values and links.
+    The test dashboards were then deleted.

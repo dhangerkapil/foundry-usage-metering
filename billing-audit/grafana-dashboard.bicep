@@ -6,9 +6,10 @@
 // request-level dashboard, the Foundry logs workspaces) through the built-in Azure Monitor data source, as the
 // person viewing the dashboard.
 //
-// Deploy it with Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard, after main.bicep. The script fills in the
-// workspaces, the Foundry resources and the links in the dashboard JSON. A template function can't do it here:
-// ARM limits a string in a template expression to 131,072 characters, and the dashboards are longer.
+// Deploy it with Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard, after main.bicep, or with a parameters file that
+// Build-GrafanaDashboard.ps1 writes. Both scripts fill in the workspaces, the Foundry resources and the links in the
+// dashboard JSON. A template function can't do it here: ARM limits a string in a template expression to 131,072
+// characters, and the dashboards are longer.
 
 @description('Region of the dashboard. The script uses the audit workspace\'s region.')
 param location string = resourceGroup().location

@@ -43,6 +43,15 @@ the same tokens would cost at list and compares:
 | **Billed CCU** per day, deployment, model and usage type | Cost Management Query API ([Query - Usage](https://learn.microsoft.com/rest/api/cost-management/query/usage)), using the `deployment`, `model` and `usage_type` tags on CCU-billed Claude rows |
 | **Contracted discount** and **tolerance** | You enter them in the workbook or the dashboard |
 
+**No Foundry diagnostic setting is needed.** Nothing in this audit reads Foundry's per-request
+logs. Azure Monitor collects the token metrics with no configuration
+([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#metrics)),
+and the daily copy writes them, the deployments and the billed CCU to the audit workspace. That's
+by design: Claude's metrics split cache reads and writes, while the request log counts Claude's
+Responses-API calls twice ([design choices](#design-choices-and-what-we-rejected)). The audit of
+the models billed in tokens does need the setting
+([what needs it](billing-audit-implementation-guide.md#what-needs-foundrys-diagnostic-setting-and-what-doesnt)).
+
 ## The method
 
 ![How the audit turns tokens into expected CCU and compares them with the bill](images/claude-ccu-method.png)
@@ -259,7 +268,10 @@ examples on this page are synthetic.*
   dashboards after `main.bicep`, each with
   [`grafana-dashboard.bicep`](../billing-audit/grafana-dashboard.bicep). This one is
   [`grafana/claude-ccu-dashboard.json`](../billing-audit/grafana/claude-ccu-dashboard.json), with its
-  audit workspace, the workbook link and the link to the request-level dashboard filled in.
+  audit workspace, the workbook link and the link to the request-level dashboard filled in. To add
+  it by hand or from your own pipeline, build it with `Build-GrafanaDashboard.ps1`, then import it
+  in the portal or deploy it with Bicep
+  ([steps](billing-audit-implementation-guide.md#add-the-two-dashboards-with-grafana)).
   *Observed, not documented (2026-12-03): the Microsoft.Dashboard provider offers API version
   2026-09-01 for dashboards and dashboard definitions; the template uses it.*
 - **Links:** a links bar at the top opens **Foundry billing audit: Azure OpenAI and other models**,
@@ -400,7 +412,7 @@ What it doesn't do:
   panels with no instance, no extra identity and no Grafana cost.
 - **REJECTED: filling the dashboard's placeholders with a Bicep `replace()`**, because ARM limits a
   string in a template expression to 131,072 characters and the dashboard is longer; the deploy
-  script fills them in.
+  script fills them in, or `Build-GrafanaDashboard.ps1` when you add the dashboard by hand.
 
 ## Sources
 
