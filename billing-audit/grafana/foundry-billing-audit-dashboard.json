@@ -381,8 +381,8 @@
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 17,
-        "h": 2
+        "w": 14,
+        "h": 3
       },
       "options": {
         "mode": "markdown",
@@ -395,10 +395,10 @@
       "type": "stat",
       "title": "Foundry resources in scope",
       "gridPos": {
-        "x": 17,
+        "x": 14,
         "y": 5,
-        "w": 7,
-        "h": 2
+        "w": 10,
+        "h": 3
       },
       "datasource": {
         "type": "grafana-azure-monitor-datasource",
@@ -413,7 +413,7 @@
           },
           "queryType": "Azure Log Analytics",
           "azureLogAnalytics": {
-            "query": "let n = array_length(dynamic([${foundry:singlequote}]));\nprint Scope = iff(n == 0, \"None listed: you need read access to the Foundry resources, or Azure Resource Graph is busy (reload in a minute). Every panel below is empty until resources are listed.\", strcat(n, iff(n == 1, ' Foundry resource in scope', ' Foundry resources in scope')))",
+            "query": "let n = array_length(dynamic([${foundry:singlequote}]));\nprint Scope = iff(n == 0, \"No Foundry resources listed in this scope, so the cost audit isn't assessed. Check the selection, the deployment's filters and your read access, or reload if Azure Resource Graph is busy.\", strcat(n, iff(n == 1, ' Foundry resource in scope', ' Foundry resources in scope')))",
             "resources": [
               "$workspace"
             ],
@@ -422,7 +422,7 @@
           }
         }
       ],
-      "description": "The Foundry resources the audit reads: those selected in Foundry resources at the top, from Azure Resource Graph. Resource Graph lists only resources you can read.",
+      "description": "The Foundry resources the audit reads: those selected in Foundry resources at the top, from Azure Resource Graph, which lists only resources you can read. Copies of billed data and the apim-request-id lookup have their own scope and don't depend on this selection.",
       "options": {
         "reduceOptions": {
           "values": false,
@@ -452,7 +452,7 @@
             {
               "type": "regex",
               "options": {
-                "pattern": "^None listed.*",
+                "pattern": "^No Foundry resources listed.*",
                 "result": {
                   "color": "#B97A12",
                   "index": 0
@@ -483,7 +483,7 @@
       "title": "",
       "gridPos": {
         "x": 0,
-        "y": 7,
+        "y": 8,
         "w": 24,
         "h": 4
       },
@@ -582,7 +582,7 @@
       "transparent": true,
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 12,
         "w": 24,
         "h": 2
       },
@@ -659,7 +659,7 @@
       "description": "One row per Foundry resource, deployment and token type over the audit window. Diff % = (logged - billed tokens) / billed tokens. Diff cost = logs, priced - billed cost, in the billing currency. Rate per 1M = billed cost / billed tokens x 1,000,000. Select a resource, deployment or token type to show that row by UTC day below; filter a column from its header; Inspect > Data downloads the rows.",
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 14,
         "w": 24,
         "h": 24
       },
@@ -1399,7 +1399,7 @@
       "description": "The row selected in the table above, one line per UTC day. All input, diff % compares total input (uncached + cached + cache write) on that day, which separates a changed input split from missing tokens. Clear Selected row at the top, or use the link in this panel's title, to reset.",
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 38,
         "w": 24,
         "h": 9
       },
@@ -1943,7 +1943,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -1954,7 +1954,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 47,
+            "y": 48,
             "w": 24,
             "h": 2
           },
@@ -1970,7 +1970,7 @@
           "title": "Billed against Foundry logs, priced, per UTC day",
           "gridPos": {
             "x": 0,
-            "y": 49,
+            "y": 50,
             "w": 24,
             "h": 9
           },
@@ -2099,7 +2099,7 @@
           "description": "One row per UTC day, Foundry resource and deployment, all token types together. Diff % here is on cost: (logs, priced - billed cost) / billed cost. Select a day, resource or deployment to list the requests behind it below.",
           "gridPos": {
             "x": 0,
-            "y": 58,
+            "y": 59,
             "w": 24,
             "h": 12
           },
@@ -2712,7 +2712,7 @@
           "description": "The Foundry log rows of the selected day and deployment, most expensive first, with your gateway's record where there is one. Cost at billed rate is an estimate: each token type at that deployment's billed rate in the audit window. Cost Management bills per day and deployment, not per request. Select an apim-request-id to look it up in the Requests row.",
           "gridPos": {
             "x": 0,
-            "y": 70,
+            "y": 71,
             "w": 24,
             "h": 12
           },
@@ -3278,7 +3278,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 48,
         "w": 24,
         "h": 1
       },
@@ -3289,7 +3289,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 48,
+            "y": 49,
             "w": 24,
             "h": 3
           },
@@ -3305,7 +3305,7 @@
           "title": "Request window (UTC)",
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 52,
             "w": 7,
             "h": 4
           },
@@ -3392,7 +3392,7 @@
           "title": "Requests in the window, by result",
           "gridPos": {
             "x": 7,
-            "y": 51,
+            "y": 52,
             "w": 17,
             "h": 4
           },
@@ -3534,7 +3534,7 @@
           "description": "Your gateway's record against Foundry's logs, joined on apim-request-id, filtered by Result. Logged cached, billed steps: cached input as billed (128-token steps on GPT-5.5 and earlier when Round cached tokens is Yes); Logged cached, exact: the usage log's count. Est. cost: an estimate at each deployment's billed rate over the last 31 days; blank until the deployment is billed. Status: the gateway's HTTP status, else Foundry's.",
           "gridPos": {
             "x": 0,
-            "y": 55,
+            "y": 56,
             "w": 24,
             "h": 14
           },
@@ -4227,7 +4227,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 69,
+            "y": 70,
             "w": 24,
             "h": 2
           },
@@ -4244,7 +4244,7 @@
           "description": "Your gateway's record and each Foundry log row with this apim-request-id, from the last 31 days, in every Foundry logs workspace selected at the top (the Foundry resources selection doesn't apply). Set Look up apim-request-id at the top, or select one in a requests table.",
           "gridPos": {
             "x": 0,
-            "y": 71,
+            "y": 72,
             "w": 24,
             "h": 8
           },
@@ -4800,7 +4800,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 49,
         "w": 24,
         "h": 1
       },
@@ -4811,7 +4811,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 49,
+            "y": 50,
             "w": 24,
             "h": 2
           },
@@ -4828,7 +4828,7 @@
           "description": "Billed items that aren't tokens (hours, characters and other units), billed rows without a deployment tag or with a token meter the audit can't map, and logged-only or billed-only token rows. Unit and Reason are as billed or found; no token rate is calculated for other units. Claude is compared in its own dashboard.",
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 52,
             "w": 24,
             "h": 12
           },
@@ -5394,7 +5394,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 49,
+        "y": 50,
         "w": 24,
         "h": 1
       },
@@ -5405,7 +5405,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 50,
+            "y": 51,
             "w": 24,
             "h": 2
           },
@@ -5422,7 +5422,7 @@
           "description": "Per Foundry resource in the audit window: requests in the usage log (AzureOpenAIRequestUsage) and the request log (RequestResponse), days with logs and with billing, the last copy of billed data, and your gateway's records. Times are UTC.",
           "gridPos": {
             "x": 0,
-            "y": 52,
+            "y": 53,
             "w": 24,
             "h": 8
           },
@@ -6117,7 +6117,7 @@
           "description": "Every field in AzureOpenAIRequestUsage in the audit window. Used: compared with the bill. Known: not a billed quantity. Check: long-context tokens are present. NEW: not known to this audit; check whether it is billed separately.",
           "gridPos": {
             "x": 0,
-            "y": 60,
+            "y": 61,
             "w": 24,
             "h": 9
           },
@@ -6633,7 +6633,7 @@
           "description": "The 50 newest copies in the last 60 days, from every subscription copied into the audit workspace, whatever the time range. The audit uses the latest copy of each day.",
           "gridPos": {
             "x": 0,
-            "y": 69,
+            "y": 70,
             "w": 24,
             "h": 8
           },
@@ -7177,7 +7177,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 51,
         "w": 24,
         "h": 1
       },
@@ -7188,7 +7188,7 @@
           "title": "",
           "gridPos": {
             "x": 0,
-            "y": 51,
+            "y": 52,
             "w": 24,
             "h": 26
           },
