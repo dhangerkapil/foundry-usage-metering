@@ -244,7 +244,7 @@ shows the rates the tab uses, read-only. The parameter that holds them, **Claude
 hidden while you read the workbook: changing a rate means a maintainer selects **Edit**, changes it
 and saves the workbook, which needs write access to it. A rerun of the deploy script replaces the
 workbook with the repository's template
-([implementation guide](billing-audit-implementation-guide.md#option-a-the-deploy-script-recommended)).
+([implementation guide](billing-audit-implementation-guide.md#step-3-deploy)).
 
 ## The dashboard with Grafana
 

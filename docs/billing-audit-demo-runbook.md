@@ -85,7 +85,7 @@ The tolerances are separate too: **Tolerance (%)**, default 1, for the models bi
    honest state to show. To show *Tokens match* as well, play the gateway a few hours before with
    [Invoke-BillingAuditDemo.ps1](../billing-audit/Invoke-BillingAuditDemo.ps1). It makes 12 calls to
    one deployment and sends their gateway records; its identity needs the roles in
-   [its reference](billing-audit-implementation-guide.md#invoke-billingauditdemops1).
+   [its reference](billing-audit-script-reference.md#invoke-billingauditdemops1).
 
    ```powershell
    ./billing-audit/Invoke-BillingAuditDemo.ps1 -SubscriptionId <audit-subscription-id> -ResourceGroup <audit-resource-group> `
@@ -315,9 +315,9 @@ links give the full script.
 - The Claude runbook's [step 14](claude-ccu-demo-runbook.md#14-next-steps-4-min), and for the
   models billed in tokens:
   - Send your gateway's records, so that each request can be checked
-    ([Part 4](billing-audit-implementation-guide.md#part-4-send-your-gateways-records)).
+    ([implementation guide](billing-audit-implementation-guide.md#optional-send-your-gateways-records)).
   - Audit each month after its invoice closes
-    ([Part 6](billing-audit-implementation-guide.md#part-6-audit-a-closed-month)).
+    ([user guide](billing-audit-user-guide.md#audit-a-closed-month)).
   - Agree the tolerances: **Tolerance (%)** and **Ignore differences under** for the models billed
     in tokens, **Tolerance (points)** and the contracted discount for Claude.
   - Give each viewer the roles their views need
