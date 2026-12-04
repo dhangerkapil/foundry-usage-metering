@@ -16,20 +16,27 @@
     subscription and day. Each run also writes one '(copy coverage)' row per subscription and
     day, so a day with no billed rows still counts as copied.
 
-    It also copies three things for the Claude (CCU) tab, unless -SkipClaude or -MetricsDays 0:
+    For the Claude (CCU) tab, it also copies:
       - Claude's billed rows, from every resource in the subscription, not only Foundry
         resources, so rows on Azure Marketplace resources are kept too. Each row has the
         deployment, model and usage_type tags that Cost Management puts on CCU-billed Claude
         consumption. The Query API groups by one tag at a time, so the script asks once per
         deployment and once per model, and checks that the split adds up to Cost Management's
         totals; if it doesn't, that subscription's Claude rows aren't written and the job fails.
-        Written to FoundryClaudeBilledUsage_CL.
+        Written to FoundryClaudeBilledUsage_CL. Skipped with -SkipClaude.
       - Azure Monitor's daily token totals per Foundry resource, deployment, model and metric
         (InputTokens, OutputTokens, cacheReadInputTokens, ephemeral5mInputTokens and
         ephemeral1hInputTokens), for the last -MetricsDays whole UTC days. Written to
-        FoundryTokenMetrics_CL, with one '(copy coverage)' row per resource and day.
+        FoundryTokenMetrics_CL, with one '(copy coverage)' row per resource and day. Skipped
+        with -MetricsDays 0.
       - Each deployment's model, version, type (SKU) and creation date from Azure Resource
-        Manager. Written to FoundryDeployments_CL.
+        Manager. Written to FoundryDeployments_CL. Skipped with -MetricsDays 0.
+      - Anthropic's Claude list rates, read once per run from Anthropic's pricing page
+        (-RatesUrl) and checked: every price must read as USD per million tokens, and the page
+        must have the sections and columns the script knows, found by their names. If anything
+        doesn't, the run writes a Failed '(rates check)' row and no rates, so the audit keeps the
+        last rates it read; the rest of the copy carries on. Written to FoundryClaudeRates_CL.
+        Skipped with -SkipRates or -SkipClaude. The identity needs outbound HTTPS to the page.
 
     It runs in two places with no Azure PowerShell modules:
       - Locally, with the identity signed in to the Azure CLI ('az login').
@@ -87,7 +94,16 @@
     token metrics and no deployments.
 
 .PARAMETER SkipClaude
-    Don't copy Claude's billed rows.
+    Don't copy Claude's billed rows or Anthropic's list rates. The token metrics and the
+    deployments are still copied unless -MetricsDays is 0.
+
+.PARAMETER SkipRates
+    Don't read Anthropic's list rates. The audit then uses the rates it read before, and the
+    workbook's built-in table for models it never read.
+
+.PARAMETER RatesUrl
+    Anthropic's pricing page, in Markdown. Default:
+    https://platform.claude.com/docs/en/about-claude/pricing.md
 
 .PARAMETER DryRun
     Read from Cost Management and Azure Monitor and print a summary, but write nothing.
@@ -133,6 +149,8 @@ param(
     [ValidateSet('ActualCost', 'AmortizedCost')][string] $CostType = 'ActualCost',
     [ValidateRange(0, 93)][int] $MetricsDays = 93,
     [switch] $SkipClaude,
+    [switch] $SkipRates,
+    [ValidatePattern('^https://')][string] $RatesUrl = 'https://platform.claude.com/docs/en/about-claude/pricing.md',
     [switch] $DryRun,
     [string] $OutFile
 )
@@ -270,7 +288,8 @@ function Send-Rows {
                 throw "Logs Ingestion API returned 403. The identity needs Monitoring Metrics Publisher on the data collection rule; a new role assignment can take up to 30 minutes to apply. $($r.Content)"
             }
             if ($r.StatusCode -in 400, 404 -and $Stream -ne $StreamName -and $r.Content -match '(?i)stream') {
-                throw "The data collection rule has no stream $Stream. Run Deploy-FoundryBillingAudit.ps1 from this version of the repository to add the tables and streams for the Claude (CCU) tab, or run with -SkipClaude -MetricsDays 0. $($r.Content)"
+                $skip = if ($Stream -eq 'Custom-FoundryClaudeRates') { '-SkipRates' } else { '-SkipClaude -MetricsDays 0' }
+                throw "The data collection rule has no stream $Stream. Deploy this version of the audit again to add it, or run with $skip. $($r.Content)"
             }
             throw "Logs Ingestion API returned HTTP $($r.StatusCode) for $($Stream): $($r.Content)"
         }
@@ -546,6 +565,163 @@ function Get-ClaudeBilledRows([string] $Sub, [string] $CopiedAt) {
     }
 }
 
+function Read-ClaudePricingPage([string] $Url) {
+    # Anthropic's pricing page as Markdown. Throttling, server errors and network errors are tried again twice.
+    $problem = ''
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        if ($attempt -gt 1) { Start-Sleep -Seconds (15 * ($attempt - 1)) }
+        try { $r = Invoke-WebRequest -Uri $Url -Headers @{ Accept = 'text/markdown, text/plain' } -TimeoutSec 60 -MaximumRedirection 3 -SkipHttpErrorCheck }
+        catch { $problem = $_.Exception.Message; continue }
+        if ($r.StatusCode -eq 200) {
+            $content = [string]$r.Content
+            if ($content.Length -lt 1000 -or $content.Length -gt 2000000) { throw "$Url returned $($content.Length) characters, which isn't the pricing page." }
+            return $content
+        }
+        $problem = "HTTP $($r.StatusCode)"
+        if ($r.StatusCode -ne 429 -and $r.StatusCode -lt 500) { break }
+    }
+    throw "Couldn't read $($Url): $problem."
+}
+
+function ConvertFrom-ClaudePricingPage([string] $Markdown) {
+    # Anthropic's list rates from its pricing page in Markdown. Sections and columns are found by their names, never by
+    # position, and anything unexpected throws: a changed page gives no rates rather than wrong ones.
+    $lines = @($Markdown -split "`r?`n")
+    $section = {
+        param([string] $Heading)
+        $start = -1
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i].Trim() -eq $Heading) { if ($start -ge 0) { throw "The section '$Heading' appears twice." }; $start = $i }
+        }
+        if ($start -lt 0) { throw "The section '$Heading' wasn't found." }
+        $level = $Heading.IndexOf(' ')
+        $end = $start + 1
+        while ($end -lt $lines.Count -and -not ($lines[$end] -match '^(#{1,6}) ' -and $Matches[1].Length -le $level)) { $end++ }
+        if ($end -le $start + 1) { return , @() }
+        , @($lines[($start + 1)..($end - 1)])
+    }
+    $table = {
+        param([string[]] $Lines, [string] $Name)
+        $h = -1
+        for ($i = 0; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match '^\|\s*Model\s*\|') { $h = $i; break } }
+        if ($h -lt 0) { throw "The $Name table wasn't found." }
+        $cells = { param([string] $Line) , @($Line.Trim().Trim('|') -split '\|' | ForEach-Object { $_.Trim() }) }
+        $headers = & $cells $Lines[$h]
+        if ($h + 1 -ge $Lines.Count -or $Lines[$h + 1] -notmatch '^\|[\s:|-]+$') { throw "The $Name table has no header separator." }
+        $rows = [System.Collections.Generic.List[object]]::new()
+        for ($i = $h + 2; $i -lt $Lines.Count -and $Lines[$i].Trim().StartsWith('|'); $i++) {
+            $c = & $cells $Lines[$i]
+            if ($c.Count -ne $headers.Count) { throw "A row of the $Name table has $($c.Count) cells, not $($headers.Count): $($Lines[$i])" }
+            $rows.Add($c)
+        }
+        if (-not $rows.Count) { throw "The $Name table has no rows." }
+        [pscustomobject]@{ Headers = $headers; Rows = $rows }
+    }
+    $price = {
+        param([string] $Cell, [string] $What)
+        $m = [regex]::Matches(($Cell -replace '<sup>.*?</sup>', ''), '\$\s*([0-9]+(?:\.[0-9]+)?)\s*(?:USD\s*)?/\s*MTok')
+        if ($m.Count -ne 1) { throw "Can't read one price in USD per million tokens from '$Cell' ($What)." }
+        $v = [double]::Parse($m[0].Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+        if ($v -le 0 -or $v -ge 10000) { throw "The price $v in '$Cell' ($What) is out of range." }
+        $v
+    }
+    $modelId = {
+        # 'Claude Opus 5.5' becomes claude-opus-5-5, as Foundry names the model. Footnotes and notes in brackets are dropped.
+        param([string] $Name)
+        $clean = $Name -replace '<sup>.*?</sup>', '' -replace '\(\s*\[[^\]]*\]\([^)]*\)\s*\)', '' -replace '\([^)]*\)', ''
+        $id = $clean.Trim().ToLowerInvariant() -replace '\s+', '-' -replace '\.', '-'
+        if ($id -cmatch '^claude-[a-z]+(-[0-9]+){1,2}$') { $id } else { $null }
+    }
+    $warnings = [System.Collections.Generic.List[string]]::new()
+    $rows = [System.Collections.Generic.List[object]]::new()
+
+    # 1. Model pricing.
+    $t = & $table (& $section '## Model pricing') 'model pricing'
+    # Each rate's column by its header as the page names it today; if that header changes, by a looser pattern that
+    # must then match exactly one column. Any other column is reported, and its prices aren't used.
+    $exact = [ordered]@{ Input = '^base input'; Write5m = '^5m cache write'; Write1h = '^1h cache write'; Read = '^cache hits'; Output = '^output' }
+    $loose = [ordered]@{ Input = '^(?!.*cache).*input'; Write5m = '5m'; Write1h = '1h'; Read = 'hit'; Output = 'output' }
+    $col = @{}
+    foreach ($k in $exact.Keys) {
+        $found = @(for ($i = 1; $i -lt $t.Headers.Count; $i++) { if ($t.Headers[$i].ToLowerInvariant() -match $exact[$k]) { $i } })
+        if (-not $found) { $found = @(for ($i = 1; $i -lt $t.Headers.Count; $i++) { if ($t.Headers[$i].ToLowerInvariant() -match $loose[$k]) { $i } }) }
+        if ($found.Count -ne 1) { throw "The model pricing table has $(if ($found) { 'several columns' } else { 'no column' }) for $($k): $($t.Headers -join ' | ')" }
+        $col[$k] = $found[0]
+    }
+    if (@($col.Values | Sort-Object -Unique).Count -ne $col.Count) { throw "One column of the model pricing table matches two rates: $($t.Headers -join ' | ')" }
+    for ($i = 1; $i -lt $t.Headers.Count; $i++) {
+        if ($i -notin $col.Values) { $warnings.Add("The model pricing table has a column the audit doesn't use: $($t.Headers[$i])") }
+    }
+    foreach ($r in $t.Rows) {
+        $tier = if ($r[0] -match '\(for prompts over ([0-9,]+) tokens\)') { "prompts over $($Matches[1]) tokens" } else { '' }
+        $id = & $modelId $r[0]
+        if (-not $id) { $warnings.Add("Skipped a model the script can't name: $($r[0])"); continue }
+        $display = (($r[0] -replace '<sup>.*?</sup>', '' -replace '\(\s*\[[^\]]*\]\([^)]*\)\s*\)', '') -replace '\s+', ' ').Trim()
+        $rows.Add([pscustomobject][ordered]@{
+            Model = $id; DisplayName = $display; Tier = $tier
+            InputPerM = & $price $r[$col.Input] "$id, input"; CacheWrite5mPerM = & $price $r[$col.Write5m] "$id, 5m cache writes"
+            CacheWrite1hPerM = & $price $r[$col.Write1h] "$id, 1h cache writes"; CacheReadPerM = & $price $r[$col.Read] "$id, cache hits"
+            OutputPerM = & $price $r[$col.Output] "$id, output"; DataZoneMultiplier = $null
+        })
+    }
+
+    # 2. Fast mode: its own input and output rates; the caching multipliers apply on top, as for the base model.
+    $f = & $table (& $section '### Fast mode pricing') 'fast mode pricing'
+    $fc = @{}
+    for ($i = 1; $i -lt $f.Headers.Count; $i++) {
+        $h = $f.Headers[$i].ToLowerInvariant()
+        if ($h -match 'input') { $fc.Input = $i } elseif ($h -match 'output') { $fc.Output = $i } else { $warnings.Add("The fast mode table has a column the audit doesn't use: $($f.Headers[$i])") }
+    }
+    if (-not $fc.ContainsKey('Input') -or -not $fc.ContainsKey('Output')) { throw "The fast mode pricing table has no input or output column: $($f.Headers -join ' | ')" }
+    foreach ($r in $f.Rows) {
+        $baseId = & $modelId $r[0]
+        $base = @($rows | Where-Object { $_.Model -eq $baseId -and -not $_.Tier })[0]
+        if (-not $base) { throw "Fast mode lists '$($r[0])', which has no row in the model pricing table." }
+        $in = & $price $r[$fc.Input] "$baseId fast mode, input"
+        $rows.Add([pscustomobject][ordered]@{
+            Model = "$baseId-fast"; DisplayName = "$($base.DisplayName) (fast mode)"; Tier = ''
+            InputPerM = $in; CacheWrite5mPerM = [math]::Round($in * $base.CacheWrite5mPerM / $base.InputPerM, 6)
+            CacheWrite1hPerM = [math]::Round($in * $base.CacheWrite1hPerM / $base.InputPerM, 6); CacheReadPerM = [math]::Round($in * $base.CacheReadPerM / $base.InputPerM, 6)
+            OutputPerM = & $price $r[$fc.Output] "$baseId fast mode, output"; DataZoneMultiplier = $null
+        })
+    }
+
+    # 3. Data Zone: one sentence gives the first model version it applies to and the multiplier.
+    $dz = [regex]::Matches(((& $section '### Data residency pricing') -join ' '), 'For Claude (\d+(?:\.\d+)?) and later models[^.]*?incurs an? ([0-9]+(?:\.[0-9]+)?)x multiplier')
+    if ($dz.Count -ne 1) { throw "The data residency rule was found $($dz.Count) times, not once." }
+    $from = [version]$(if ($dz[0].Groups[1].Value.Contains('.')) { $dz[0].Groups[1].Value } else { "$($dz[0].Groups[1].Value).0" })
+    $mult = [double]::Parse($dz[0].Groups[2].Value, [Globalization.CultureInfo]::InvariantCulture)
+    if ($mult -lt 1 -or $mult -gt 2) { throw "The data residency multiplier $mult is out of range." }
+    foreach ($x in $rows) {
+        $m = [regex]::Match(($x.Model -replace '-fast$', ''), '^claude-[a-z]+-(\d+)(?:-(\d+))?$')
+        $x.DataZoneMultiplier = if (-not $m.Success) { $null }
+            elseif ([version]('{0}.{1}' -f $m.Groups[1].Value, $(if ($m.Groups[2].Success) { $m.Groups[2].Value } else { '0' })) -ge $from) { $mult } else { 1.0 }
+    }
+
+    # 4. What Foundry bills against: the CCU price and the Data Zone deployment type. The audit assumes both; a change warns.
+    $foundry = (& $section '## Claude in Microsoft Foundry pricing') -join ' '
+    $ccu = [regex]::Match($foundry, '\*\*CCU price\*\*\s*\|\s*\$\s*([0-9.]+) USD per CCU')
+    if (-not $ccu.Success) { $warnings.Add("The CCU price wasn't found in the Foundry section; the audit assumes `$0.01 per CCU.") }
+    elseif ([double]::Parse($ccu.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) -ne 0.01) { $warnings.Add("The page gives `$$($ccu.Groups[1].Value) per CCU; the audit assumes `$0.01.") }
+    $geo = [regex]::Match($foundry, 'Data Zone Standard deployment type[^.]*\.[^.]*?applies the same ([0-9]+(?:\.[0-9]+)?)x pricing multiplier')
+    if (-not $geo.Success) { $warnings.Add("The Foundry section doesn't say which multiplier Data Zone Standard deployments get; the audit uses the data residency rule (x$mult).") }
+    elseif ([double]::Parse($geo.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) -ne $mult) { $warnings.Add("The Foundry section gives Data Zone Standard x$($geo.Groups[1].Value), the data residency rule x$mult; the audit uses x$mult.") }
+
+    # 5. Checks.
+    $priced = @($rows | Where-Object { -not $_.Tier })
+    if ($priced.Count -lt 5) { throw "Only $($priced.Count) models were read; the page isn't the pricing page the script knows." }
+    $twice = @($rows | Group-Object { "$($_.Model)|$($_.Tier)" } | Where-Object Count -gt 1 | ForEach-Object Name)
+    if ($twice) { throw "Models listed twice: $($twice -join ', ')" }
+    foreach ($x in $rows) {
+        $name = "$($x.Model)$(if ($x.Tier) { " ($($x.Tier))" })"
+        if ([math]::Abs($x.CacheWrite5mPerM - 1.25 * $x.InputPerM) -gt 1e-6 * $x.InputPerM -or [math]::Abs($x.CacheWrite1hPerM - 2.0 * $x.InputPerM) -gt 1e-6 * $x.InputPerM) {
+            $warnings.Add("${name}: cache writes aren't 1.25x and 2x the input rate.")
+        }
+        if ($x.CacheReadPerM -ge $x.InputPerM) { $warnings.Add("${name}: cache hits cost as much as input, or more.") }
+    }
+    [pscustomobject]@{ Rows = $rows.ToArray(); Warnings = $warnings.ToArray(); DataZone = "Claude $from and later x$mult" }
+}
+
 # ------------------------------------------------------------------ main
 
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'Run this script with PowerShell 7 or later.' }
@@ -710,9 +886,45 @@ if ($MetricsDays -gt 0) {
     }
 }
 
+# Anthropic's list rates: read once per run and written as a whole set, or not at all. A failed read never stops the copy:
+# the '(rates check)' row records it, and the audit keeps the last rates it read.
+$rateRows = [System.Collections.Generic.List[object]]::new()
+if (-not $SkipClaude -and -not $SkipRates) {
+    $check = [ordered]@{
+        TimeGenerated = $copiedAt; RunId = [guid]::NewGuid().ToString(); Model = '(rates check)'; DisplayName = ''; Tier = ''; InputPerM = $null
+        CacheWrite5mPerM = $null; CacheWrite1hPerM = $null; CacheReadPerM = $null; OutputPerM = $null; DataZoneMultiplier = $null
+        Source = $RatesUrl; PageSha256 = ''; Status = 'OK'; Note = ''
+    }
+    try {
+        $page = Read-ClaudePricingPage -Url $RatesUrl
+        $check.PageSha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($page))).ToLowerInvariant()
+        $parsed = ConvertFrom-ClaudePricingPage -Markdown $page
+        foreach ($r in $parsed.Rows) {
+            $row = [ordered]@{}; foreach ($k in $check.Keys) { $row[$k] = $check[$k] }
+            foreach ($k in 'Model', 'DisplayName', 'Tier', 'InputPerM', 'CacheWrite5mPerM', 'CacheWrite1hPerM', 'CacheReadPerM', 'OutputPerM', 'DataZoneMultiplier') { $row[$k] = $r.$k }
+            $rateRows.Add([pscustomobject]$row)
+        }
+        $check.Note = ("{0} rates read; Data Zone: {1}{2}" -f $parsed.Rows.Count, $parsed.DataZone, $(if ($parsed.Warnings) { '. Warnings: ' + ($parsed.Warnings -join ' ') } else { '' }))
+        if ($check.Note.Length -gt 4000) { $check.Note = $check.Note.Substring(0, 4000) }
+        Write-Log ("Anthropic's list rates: {0} rows read from {1}; Data Zone: {2}." -f $parsed.Rows.Count, $RatesUrl, $parsed.DataZone)
+        foreach ($w in $parsed.Warnings) { Write-Warning "Anthropic's list rates: $w" }
+    }
+    catch {
+        $rateRows.Clear()
+        $check.Status = 'Failed'
+        $check.Note = "$($_.Exception.Message)"; if ($check.Note.Length -gt 4000) { $check.Note = $check.Note.Substring(0, 4000) }
+        Write-Warning "Anthropic's list rates weren't read: $($check.Note) The audit keeps using the last rates it read."
+    }
+    $rateRows.Add([pscustomobject]$check)
+}
+
 if ($DryRun) {
-    Write-Log ("Dry run: wrote nothing. {0} billed rows, {1} Claude billed rows, {2} token-metric rows and {3} deployment rows would be sent." -f
-        $allRows.Count, $claudeRows.Count, $metricRows.Count, $deploymentRows.Count)
+    Write-Log ("Dry run: wrote nothing. {0} billed rows, {1} Claude billed rows, {2} token-metric rows, {3} deployment rows and {4} rate rows would be sent." -f
+        $allRows.Count, $claudeRows.Count, $metricRows.Count, $deploymentRows.Count, $rateRows.Count)
+    foreach ($r in $rateRows | Where-Object { $_.Model -ne '(rates check)' }) {
+        Write-Log ("  {0,-26} {1,-28} in {2,8} | 5m {3,8} | 1h {4,8} | hits {5,8} | out {6,8} | Data Zone x{7}" -f $r.Model, $r.Tier, $r.InputPerM, $r.CacheWrite5mPerM,
+            $r.CacheWrite1hPerM, $r.CacheReadPerM, $r.OutputPerM, $(if ($null -eq $r.DataZoneMultiplier) { '?' } else { $r.DataZoneMultiplier }))
+    }
     if ($metricsFailed.Count) { throw "Token metrics not read for: $($metricsFailed -join ', '). Check that the identity has Monitoring Reader on them." }
     if ($claudeFailed.Count) { throw "Claude billing not read for: $($claudeFailed -join ', '). Cost Management's totals didn't add up; see the warnings, and run the copy again later." }
     return
@@ -731,6 +943,13 @@ if ($metricRows.Count) {
 if ($deploymentRows.Count) {
     Send-Rows -Rows @($deploymentRows) -Stream 'Custom-FoundryDeployments'
     Write-Log "Sent $($deploymentRows.Count) rows to Custom-FoundryDeployments (FoundryDeployments_CL)."
+}
+if ($rateRows.Count) {
+    try {
+        Send-Rows -Rows @($rateRows) -Stream 'Custom-FoundryClaudeRates'
+        Write-Log "Sent $($rateRows.Count) rows to Custom-FoundryClaudeRates (FoundryClaudeRates_CL)."
+    }
+    catch { Write-Warning "Anthropic's list rates weren't written: $($_.Exception.Message)" }
 }
 if ($metricsFailed.Count) { throw "Token metrics not copied for: $($metricsFailed -join ', '). Check that the identity has Monitoring Reader on them." }
 if ($claudeFailed.Count) { throw "Claude billing not copied for: $($claudeFailed -join ', '). Cost Management's totals didn't add up; see the warnings, and run the copy again later. The previous copy stays the latest." }

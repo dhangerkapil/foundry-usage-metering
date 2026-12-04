@@ -149,6 +149,87 @@ jobs:
           if ($bad) { exit 1 }
           Write-Host "All $($names.Count) request-level queries match the workbook."
 
+      - name: Claude (CCU) dashboard matches the workbook
+        shell: pwsh
+        run: |
+          # The Claude (CCU) dashboard runs the workbook's Claude queries, with its parameters as dashboard variables. Its own
+          # panels (data readiness, the two summary panels, the status history and the by-day table) start with the same
+          # shared preamble as the workbook's Claude queries.
+          $conversions = [ordered]@{
+            '{ClaudePeriod:start}' = '$__timeFrom()'; '{ClaudePeriod:end}' = '$__timeTo()'; '{FoundryResources}' = '${foundry:singlequote}'
+            '{ClaudeDiscounts}' = '${discounts}'; '{ClaudeTolerance}' = '${tolerance}'; '{ClaudeDeploymentTypes}' = '${deploymenttypes}'
+            '{ClaudeRateHistory}' = '${ratehistory}'; '{ClaudeRow}' = '${row}'; '{ClaudeRates}' = '${rates}'; '{ClaudeRateSource}' = '${ratesource}'
+          }
+          $conv = { param($q) $q = $q.Replace("`r`n", "`n"); foreach ($e in $conversions.GetEnumerator()) { $q = $q.Replace($e.Key, $e.Value) }; $q }
+          $wb = Get-Content -Raw billing-audit/foundry-billing-audit.workbook | ConvertFrom-Json -Depth 100
+          $items = @{}
+          function Walk($list) { foreach ($it in $list) { if ($it.name) { $items[$it.name] = $it }; if ($it.type -eq 12) { Walk $it.content.items } } }
+          Walk $wb.items
+          $path = 'billing-audit/grafana/claude-ccu-dashboard.json'
+          $d = Get-Content -Raw $path | ConvertFrom-Json -Depth 100
+          $panels = @($d.panels) + @($d.panels | Where-Object { $_.type -eq 'row' } | ForEach-Object { $_.panels })
+          $queries = @($panels | Where-Object { $_.PSObject.Properties['targets'] } | ForEach-Object { $_.targets[0].azureLogAnalytics.query })
+          $bad = 0
+          $names = 'chart', 'gap chart', 'main', 'gaps', 'blend', 'not comparable', 'checks', 'rates'
+          foreach ($n in $names) {
+            if ($queries -cnotcontains (& $conv $items["query - claude $n"].content.query)) { $bad++; Write-Host "::error file=$path::The dashboard's copy of workbook query 'claude $n' differs from the workbook. Rebuild it from the workbook." }
+          }
+          # The shared preamble: the longest start every workbook Claude query has in common, up to its last statement.
+          $compared = ($items['parameters - claude'].content.parameters | Where-Object name -eq 'ClaudeCompared').query
+          $shared = @(@('status', 'tiles', 'main', 'daily', 'chart', 'gap chart', 'gaps', 'blend', 'not comparable', 'checks' | ForEach-Object { $items["query - claude $_"].content.query }) + $compared | ForEach-Object { & $conv $_ })
+          $pre = $shared[0]
+          foreach ($q in $shared) { $i = 0; $max = [math]::Min($pre.Length, $q.Length); while ($i -lt $max -and $pre[$i] -ceq $q[$i]) { $i++ }; $pre = $pre.Substring(0, $i) }
+          $pre = $pre.Substring(0, $pre.LastIndexOf(';') + 1)
+          if ($pre -notmatch 'let withAdjacent = ') { $bad++; Write-Host "::error::The workbook's Claude queries no longer share one preamble (common part: $($pre.Length) characters)." }
+          $withPre = @($queries | Where-Object { $_.StartsWith('// ---- shared: Claude') })
+          foreach ($q in $withPre) { if (-not $q.StartsWith($pre)) { $bad++; Write-Host "::error file=${path}::A dashboard query's shared preamble differs from the workbook's: $($q.Substring(0, 60))" } }
+          if ($withPre.Count -ne 12 -or $queries.Count -ne 13) { $bad++; Write-Host "::error file=${path}::Expected 12 queries with the shared preamble and 13 in all, found $($withPre.Count) and $($queries.Count)." }
+          if ($bad) { exit 1 }
+          Write-Host "All $($names.Count) Claude queries match the workbook; $($withPre.Count) share its $($pre.Length)-character preamble."
+
+      - name: Claude pricing page parser
+        shell: pwsh
+        run: ./billing-audit/tests/Test-ClaudePricingPage.ps1
+
+      - name: Deploy to Azure template is up to date
+        shell: pwsh
+        run: |
+          # azuredeploy.json is built from azuredeploy.bicep and carries the workbook and both dashboards: the Deploy to
+          # Azure button deploys it with createUiDefinition.json as its form.
+          az bicep install --version v0.49.2
+          ./billing-audit/Build-AzureDeploy.ps1 -Check
+          $ui = Get-Content -Raw billing-audit/createUiDefinition.json | ConvertFrom-Json -Depth 50
+          $template = Get-Content -Raw billing-audit/azuredeploy.json | ConvertFrom-Json -Depth 100
+          $params = @($template.parameters.PSObject.Properties.Name)
+          $outputs = @($ui.parameters.outputs.PSObject.Properties.Name)
+          $bad = 0
+          foreach ($o in $outputs) { if ($o -cnotin $params) { $bad++; Write-Host "::error file=billing-audit/createUiDefinition.json::Output '$o' isn't a parameter of azuredeploy.json." } }
+          foreach ($p in $template.parameters.PSObject.Properties | Where-Object { -not $_.Value.PSObject.Properties['defaultValue'] }) {
+            if ($p.Name -cnotin $outputs) { $bad++; Write-Host "::error file=billing-audit/createUiDefinition.json::The form doesn't set the required parameter '$($p.Name)'." }
+          }
+          # azuredeploy.bicep fills the dashboards' placeholders field by field (ARM's string functions stop at 131,072
+          # characters), so a placeholder anywhere else would stay in the deployed dashboard.
+          $expected = [ordered]@{
+            'billing-audit/grafana/claude-ccu-dashboard.json' = @('links[*].url __AUDIT_DASHBOARD_URL__', 'links[*].url __WORKBOOK_URL__', 'templating.list[workspace].query __AUDIT_WORKSPACE_ID__')
+            'billing-audit/grafana/foundry-billing-audit-dashboard.json' = @('links[*].url __CLAUDE_DASHBOARD_URL__', 'links[*].url __WORKBOOK_URL__', 'templating.list[workspace].query __AUDIT_WORKSPACE_ID__',
+              'templating.list[foundry].query.subscriptions[0] __FOUNDRY_SUBSCRIPTIONS__', 'templating.list[foundry].query.azureResourceGraph.query __FOUNDRY_FILTER__',
+              'templating.list[foundry].definition __FOUNDRY_FILTER__', 'templating.list[logs].query __LOGS_WORKSPACES__')
+          }
+          function Find($v, [string] $path) {
+            if ($v -is [string]) { foreach ($m in [regex]::Matches($v, '__[A-Z][A-Z_]+__')) { "$path $($m.Value)" } }
+            elseif ($v -is [array]) { for ($i = 0; $i -lt $v.Count; $i++) {
+              $key = if ($path -eq 'templating.list') { $v[$i].name } elseif ($path -eq 'links') { '*' } else { $i }
+              Find $v[$i] "$path[$key]" } }
+            elseif ($v -is [pscustomobject]) { foreach ($p in $v.PSObject.Properties) { Find $p.Value $(if ($path) { "$path.$($p.Name)" } else { $p.Name }) } }
+          }
+          foreach ($path in $expected.Keys) {
+            $found = @(Find (Get-Content -Raw $path | ConvertFrom-Json -Depth 100) '' | Sort-Object -Unique)
+            $want = @($expected[$path] | Sort-Object -Unique)
+            if (($found -join '|') -cne ($want -join '|')) { $bad++; Write-Host "::error file=${path}::Placeholders moved. azuredeploy.bicep fills: $($want -join '; '). Found: $($found -join '; ')." }
+          }
+          if ($bad) { exit 1 }
+          Write-Host "azuredeploy.json is current; the form sets $($outputs.Count) of its $($params.Count) parameters; the dashboards' placeholders are where azuredeploy.bicep fills them."
+
       - name: Relative Markdown links resolve
         shell: pwsh
         run: |

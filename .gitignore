@@ -2,6 +2,8 @@
 *.json
 !**/package.json
 !billing-audit/grafana/*.json
+!billing-audit/azuredeploy.json
+!billing-audit/createUiDefinition.json
 *.log
 .vscode/
 .idea/
