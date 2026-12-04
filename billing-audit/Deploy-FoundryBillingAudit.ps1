@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    Deploys the Foundry billing audit: two custom tables, a data collection rule and the workbook.
+    Deploys the Foundry billing audit: five custom tables, a data collection rule, the workbook and,
+    with -GrafanaDashboard, two dashboards with Grafana.
 
 .DESCRIPTION
     Works with Foundry resources in any subscription, resource group and region of one tenant:

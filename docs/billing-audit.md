@@ -147,12 +147,13 @@ The full tables, item by item, with what you see without the setting, are in the
 
 ## Set it up
 
-Follow the [implementation guide](billing-audit-implementation-guide.md). It deploys the audit
-for Foundry resources in any subscription, resource group and region (Part 1), adds the workbook
-or the two dashboards by hand, for example from your own pipeline (Part 2), copies billed
-usage every day (Part 3), sends your gateway's records (Part 4), explains each workbook tab and the
-two dashboards with Grafana (Part 5) and audits a closed month (Part 6). It also lists every role,
-script parameter and known problem.
+Follow the [implementation guide](billing-audit-implementation-guide.md). In five steps, it
+turns on Foundry's logs, deploys the audit for Foundry resources in any subscription, resource group
+and region, and schedules the daily copy of billed usage. It also lists every role and known
+problem, how to send your gateway's records, and how to add the workbook or the two dashboards by
+hand, for example from your own pipeline. The [user guide](billing-audit-user-guide.md) explains
+each workbook tab and the two dashboards with Grafana, and how to audit a closed month. Every script
+parameter is in the [script reference](billing-audit-script-reference.md).
 
 To present the whole audit to a customer, follow the
 [billing audit demo runbook](billing-audit-demo-runbook.md): 15 steps in 45 minutes, models billed
@@ -165,8 +166,8 @@ everything in one place, with Claude as one of its tabs. The dashboards suit tea
 Grafana, and split the audit in two: **Foundry billing audit: Azure OpenAI and other models**
 (resource name `foundry-billing-audit`) and **Claude (CCU) billing audit**
 (`claude-ccu-billing-audit`). Open them from **Azure Monitor > Workbooks** and **Azure Monitor >
-Dashboards with Grafana**; the implementation guide shows
-[how to use the dashboards](billing-audit-implementation-guide.md#the-same-audit-in-azure-monitor-dashboards-with-grafana).
+Dashboards with Grafana**; the user guide shows
+[how to use the dashboards](billing-audit-user-guide.md#the-same-audit-in-azure-monitor-dashboards-with-grafana).
 
 ![The top of the dashboard Foundry billing audit: Azure OpenAI and other models in Azure Monitor dashboards with Grafana: the controls, the links bar, the header, the five headline tiles with their notes and the start of the summary table](images/billing-audit-dashboard-overview.png)
 
@@ -703,7 +704,7 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
 - **Protect end-user identifiers:** send a pseudonymous ID in `end_user` rather than an email
   address, and treat the table as personal data.
 - **Who needs which role:** see [Who can see what](#who-can-see-what) for each view, and the
-  implementation guide's [permissions](billing-audit-implementation-guide.md#2-check-the-permissions)
+  implementation guide's [roles](billing-audit-implementation-guide.md#roles-you-need)
   for everyone else. No viewer needs Cost Management access; only the copy job reads it.
 
 ## Running cost
