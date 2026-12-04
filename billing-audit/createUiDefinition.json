@@ -387,7 +387,7 @@
       "workspaceName": "[steps('audit').workspaceName]",
       "existingWorkspaceResourceId": "[if(equals(steps('audit').workspaceMode, 'existing'), steps('audit').existingWorkspace.id, '')]",
       "copyHourUtc": "[steps('copy').copyHour]",
-      "otherUploaderObjectIds": "[if(empty(trim(steps('copy').uploaders)), parse('[]'), split(replace(steps('copy').uploaders, ' ', ''), ','))]",
+      "otherUploaderObjectIds": "[if(empty(steps('copy').uploaders), parse('[]'), split(replace(steps('copy').uploaders, ' ', ''), ','))]",
       "tagsByResource": "[steps('tags').tagsByResource]"
     }
   }

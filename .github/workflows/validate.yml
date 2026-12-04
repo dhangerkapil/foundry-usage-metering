@@ -207,6 +207,11 @@ jobs:
           foreach ($p in $template.parameters.PSObject.Properties | Where-Object { -not $_.Value.PSObject.Properties['defaultValue'] }) {
             if ($p.Name -cnotin $outputs) { $bad++; Write-Host "::error file=billing-audit/createUiDefinition.json::The form doesn't set the required parameter '$($p.Name)'." }
           }
+          # The portal's form language has its own, smaller set of functions; one it doesn't know leaves the form blank.
+          $allowed = 'contains empty filter first last length map skip split take bool decodeBase64 decodeUriComponent encodeBase64 encodeUriComponent float int parse string addHours addMinutes addSeconds utcNow and coalesce equals greater greaterOrEquals if less lessOrEquals not or add ceil div floor max min mod mul rand range sub basics location resourceGroup steps subscription concat endsWith guid indexOf lastIndexOf replace startsWith substring toLower toUpper' -split ' '
+          $uiText = Get-Content -Raw billing-audit/createUiDefinition.json
+          $used = [regex]::Matches($uiText, '"\[(?:[^"\\]|\\.)*\]"') | ForEach-Object { [regex]::Matches(($_.Value -replace "'[^']*'", "''"), '([A-Za-z_][A-Za-z0-9_]*)\s*\(') | ForEach-Object { $_.Groups[1].Value } } | Sort-Object -Unique
+          foreach ($fn in $used | Where-Object { $_ -cnotin $allowed }) { $bad++; Write-Host "::error file=billing-audit/createUiDefinition.json::'$fn' isn't a createUiDefinition function (https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/create-uidefinition-functions)." }
           # azuredeploy.bicep fills the dashboards' placeholders field by field (ARM's string functions stop at 131,072
           # characters), so a placeholder anywhere else would stay in the deployed dashboard.
           $expected = [ordered]@{
