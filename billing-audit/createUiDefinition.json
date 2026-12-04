@@ -26,7 +26,8 @@
         "visible": true,
         "options": {
           "style": "Info",
-          "text": "You need **Owner** on this subscription and on each subscription with a Foundry resource you select, or **Contributor** plus **Role Based Access Control Administrator** there. The deployment gives the daily copy's managed identity three roles: Monitoring Metrics Publisher on the data collection rule, Cost Management Reader on those subscriptions, and Monitoring Reader on each selected Foundry resource. With an existing workspace in another resource group, you also need Contributor on that resource group."
+          "text": "You need Owner on this subscription and on each subscription with a Foundry resource you select, or Contributor plus Role Based Access Control Administrator there. The deployment gives the daily copy's managed identity three roles: Monitoring Metrics Publisher on the data collection rule, Cost Management Reader on those subscriptions, and Monitoring Reader on each selected Foundry resource. With an existing workspace in another resource group, you also need Contributor on that resource group. Select this box for details.",
+          "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#roles-you-need"
         }
       },
       {
@@ -157,7 +158,11 @@
                 "location": "all"
               }
             },
-            "visible": "[equals(steps('audit').workspaceMode, 'existing')]"
+            "visible": "[equals(steps('audit').workspaceMode, 'existing')]",
+            "constraints": {
+              "required": true
+            },
+            "toolTip": "A Log Analytics workspace in any subscription and region of this tenant."
           },
           {
             "name": "existingInfo",
@@ -181,7 +186,7 @@
             "visible": true,
             "options": {
               "style": "Info",
-              "text": "The request-level audit (Azure OpenAI and the other models billed in tokens) compares each request in Foundry's diagnostic logs with the bill. Choose the workspaces that receive those logs: on each Foundry resource, open **Monitoring** > **Diagnostic settings**. The Claude (CCU) audit doesn't need them. You can leave this empty and choose them later in the workbook or dashboard."
+              "text": "The request-level audit (Azure OpenAI and the other models billed in tokens) compares each request in Foundry's diagnostic logs with the bill. Choose the workspaces that receive those logs: on each Foundry resource, open Monitoring > Diagnostic settings. The Claude (CCU) audit doesn't need them. You can leave this empty and choose them later in the workbook or dashboard."
             }
           },
           {
