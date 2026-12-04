@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "10346052435244075189"
+      "templateHash": "7767352127739132"
     }
   },
   "parameters": {
@@ -74,9 +74,9 @@
     },
     "automationAccountName": {
       "type": "string",
-      "defaultValue": "aa-foundry-billing-audit",
+      "defaultValue": "[format('aa-foundry-billing-audit-{0}', uniqueString(resourceGroup().id))]",
       "metadata": {
-        "description": "Name of the Automation account that runs the daily copy."
+        "description": "Name of the Automation account that runs the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group."
       }
     },
     "dataCollectionRuleName": {

@@ -46,8 +46,8 @@ param copyHourUtc int = 6
 @description('Object IDs of other service principals that upload rows, for example your API gateway\'s managed identity. Each gets Monitoring Metrics Publisher on the data collection rule.')
 param otherUploaderObjectIds array = []
 
-@description('Name of the Automation account that runs the daily copy.')
-param automationAccountName string = 'aa-foundry-billing-audit'
+@description('Name of the Automation account that runs the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group.')
+param automationAccountName string = 'aa-foundry-billing-audit-${uniqueString(resourceGroup().id)}'
 
 @description('Name of the data collection rule. Keep it when you deploy again: the daily copy\'s schedule keeps the rule it was created with.')
 param dataCollectionRuleName string = 'dcr-foundry-billing-audit'
