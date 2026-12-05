@@ -74,14 +74,16 @@ the copy identity's object ID; `firstCopyUtc`; and `dataCollectionRuleImmutableI
 **Deploying again** into the same resource group updates everything to the template's version:
 the tables, the rule, the workbook, the dashboards and the runbook. It adds roles for newly
 selected Foundry resources, sets the daily schedule to `copyHourUtc` from the next day, and runs
-one more first copy an hour later. In our tests, Azure Automation kept a job schedule's first
-parameters when a later deployment sent others, and reported success
-([observed](billing-audit-implementation-guide.md#sources)). So the job parameters never change:
-`-SubscriptionId *`, the rule's immutable ID and its endpoint. What the copy reads follows the
-identity's roles. An audit deployed with an earlier version of this template ran its runbook on a
-runtime environment named `PowerShell-76`: deploying again moves the runbook to
-`PowerShell-76-billing-audit` and leaves `PowerShell-76` unused in the account, where you can
-delete it.
+one more first copy an hour later. Azure Automation keeps one job schedule per runbook and
+schedule: asked for another one, it returns the one it has, with the parameters it was created
+with, and reports success; and it never reuses the ID of a deleted job schedule
+([observed](billing-audit-implementation-guide.md#sources)). So each deployment asks for the daily
+job schedule with a new ID: the first deployment, or the first after the link was deleted, creates
+it, and later ones leave it as it is. Its parameters never change: `-SubscriptionId *`, the rule's
+immutable ID and its endpoint. What the copy reads follows the identity's roles. An audit deployed
+with an earlier version of this template ran its runbook on a runtime environment named
+`PowerShell-76`: deploying again moves the runbook to `PowerShell-76-billing-audit` and leaves
+`PowerShell-76` unused in the account, where you can delete it.
 
 **The form** has these tabs: **Basics** (with an access check and **Views**), **Foundry
 resources**, **Audit workspace**, **Foundry logs**, **Daily copy** and **Tags**. Its lists of Foundry
@@ -92,7 +94,9 @@ permissions on the Basics subscription from
 `/subscriptions/<id>/providers/Microsoft.Authorization/permissions`, and passes when one
 permission entry has `*` and one allows role assignments without excluding them; it can't see
 conditions or deny assignments
-([how to check by hand](billing-audit-implementation-guide.md#how-to-check)). The repository's CI
+([how to check by hand](billing-audit-implementation-guide.md#how-to-check)). When the resource
+group already holds an audit, **Deploying again** names the workspace its rule writes to and the
+Automation account whose runbook records it, if the form's choices differ. The repository's CI
 fails if a form output isn't a template parameter, a required parameter isn't a form output, or the
 form uses a function its language doesn't have
 ([Learn](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/create-uidefinition-functions)).

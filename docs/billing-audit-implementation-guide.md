@@ -227,9 +227,9 @@ from [azuredeploy.bicep](../billing-audit/azuredeploy.bicep), with
 | Basics | **Access check** | Read it. **Passed** means your roles on this subscription let you create resources and assign roles; otherwise it says what's missing ([How to check](#how-to-check)). |
 | Basics | **Views** | **Workbook and dashboards**, **Workbook only**, or **Dashboards with Grafana only**. Each deploys the same tables and daily copy. The workbook has the most detail; the dashboards suit a team that already uses Grafana. |
 | Foundry resources | **Foundry resources to audit** | **Select all**, or the resources to audit. The list has every Foundry resource (kinds AIServices and OpenAI) you can read in this directory, with its resource group, region and subscription. If you select one in another subscription, a warning reminds you of the roles you need there. |
-| Audit workspace | **Audit workspace** | **Use an existing workspace** (the default), then choose it under **Existing workspace**: the list shows each workspace's resource group, region and subscription. Or **Create a new workspace**, named `law-foundry-billing-audit` by default. |
+| Audit workspace | **Audit workspace** | **Use an existing workspace** (the default), then choose it under **Existing workspace**: the list shows each workspace's resource group, region and subscription. Or **Create a new workspace**, named `law-foundry-billing-audit` by default. When you deploy again, choose the workspace the audit already uses: **Deploying again** names it if you choose another ([why](#copy-every-day)). |
 | Foundry logs | **Workspaces with Foundry's logs** | Optional. The workspaces that receive the Foundry resources' diagnostic logs: on each Foundry resource, **Monitoring** > **Diagnostic settings**. Only the request-level audit uses them ([what needs them](#what-needs-foundrys-diagnostic-setting-and-what-doesnt)). Left empty, the workbook and dashboard start with the audit workspace, and you can choose them there later. |
-| Daily copy | **Automation account** | **Create a new Automation account** (the default), or **Use an existing Automation account** and choose it under **Existing Automation account** ([which to choose](#3-choose-new-or-existing-resources)). |
+| Daily copy | **Automation account** | **Create a new Automation account** (the default), or **Use an existing Automation account** and choose it under **Existing Automation account** ([which to choose](#3-choose-new-or-existing-resources)). When you deploy again, choose the account the audit already runs in: **Deploying again** names it if you choose another, and the list marks it *runs this audit*. |
 | Daily copy | **Daily copy at** | The UTC hour of the daily copy. Keep 06:00 or later: Cost Management usually has the previous day within 8 to 24 hours ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/understand-cost-mgt-data#cost-and-usage-data-updates-and-retention)). |
 | Daily copy | **Other identities that upload rows** | Optional. Object IDs of service principals that write rows too, such as your API gateway's managed identity. |
 | Tags | | Tags for each resource type, if your organization requires them. With an existing Automation account, its tags go on the runtime environment and the runbook, not on the account. |
@@ -397,6 +397,16 @@ runs one copy an hour later. A changed workbook or dashboard is overwritten, so 
 version as a copy first. Unselecting a resource doesn't remove its roles: to stop copying its token
 metrics and deployments, remove the copy identity's Monitoring Reader on it. Its bill is copied while
 the identity has Cost Management Reader on its subscription.
+
+**When you deploy again, choose the same audit workspace and Automation account** as the first time:
+the form starts from its defaults every time. If you choose others, the form says, under
+**Deploying again**, which ones this resource group's audit uses:
+
+- **Another workspace** moves the audit there: the daily copy writes to it from then on, and the
+  rows copied before stay in the first workspace.
+- **Another Automation account** adds a second daily copy. The first account's copy keeps running,
+  with its identity's roles, until you remove it from that account
+  ([Remove everything](#remove-everything), steps 1 and 3).
 
 **The copy script** is [Copy-FoundryBilledUsage.ps1](../billing-audit/Copy-FoundryBilledUsage.ps1);
 to read what runs, open the runbook in the Automation account. It needs outbound HTTPS to Azure's
@@ -733,6 +743,8 @@ the links, so it can't be imported as it is.
 | The job's output warns *Skipped 1 subscription(s) where the identity can't read cost*, and **Data checks** says *No billed data copied for this subscription* | The copy identity can't read that subscription's cost yet: Cost Management Reader can take up to 30 minutes to apply, so wait for the next copy or start one. If it persists on an Enterprise Agreement subscription, ask your enterprise administrator whether account owners can view charges ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal)). |
 | The job's output warns *Claude CCU is billed on N Foundry resource(s) the identity can't read* | Expected when you didn't select those resources: their bill is copied, but not their tokens, so they aren't compared. To audit them, deploy again with them selected. |
 | The job fails with *Logs Ingestion API returned 403* | The copy identity's Monitoring Metrics Publisher on the rule can take up to 30 minutes to apply: start the job again later. |
+| Every daily copy fails at the Logs Ingestion API, while the copy an hour after a deployment works | The daily schedule's link keeps the rule it was created with, and that rule was deleted: for example, the audit's resource group was deleted and created again, but its runbook stayed in an existing Automation account. Delete the schedule `foundry-billing-audit-daily` in the Automation account, then deploy again: the deployment creates the schedule and its link again, with the current rule. |
+| Two daily copies run for one audit, in two Automation accounts | The audit was deployed again with another Automation account. Remove the copy from the account you no longer use: [Remove everything](#remove-everything), steps 1 and 3, for that account, with its identity's object ID. |
 | The job warns *Cost Management returned HTTP 429* | Throttling. The script waits and retries, up to 8 attempts. No action needed. |
 | The job fails with *An existing connection was forcibly closed by the remote host*, or another network error | The network failed three times in a row. Nothing is counted twice, but until a copy completes, the request-level tabs can show only part of the days it reached. Start the job again. |
 | The job completed but the tables are empty | The first rows in a new table took about 20 minutes to appear in our tests. Wait, then query again. |
@@ -858,10 +870,15 @@ The deploy script's own messages are in its help:
   - Deploying a runbook again with the same `publishContentLink` URI keeps the content it has;
     a changed URI downloads it again. A wrong `contentHash` was accepted. So each deployment adds
     its own query string to the URI, and the template sets no hash.
-  - Deploying a job schedule again keeps its first parameters, while the deployment reports
-    success. So the job schedule's parameters never change (`-SubscriptionId *` and the rule), and
-    the roles decide what's copied. *Rechecked 2026-12-05:* a schedule's start time does follow
-    each deployment, both its hour and its date; an earlier note here said it didn't.
+  - Azure Automation keeps one job schedule per runbook and schedule. A request for another, with a
+    new ID and other parameters, returns the one it has, unchanged, and reports success. And it
+    never reuses the ID of a deleted job schedule, even in an account deleted and created again
+    with the same name (*A jobSchedule with same id already exists*). So the template asks for the
+    daily copy's job schedule with a new ID on every deployment: the first deployment, or the first
+    one after the link was deleted, creates it, and later ones leave it, and its parameters, as they
+    are (`-SubscriptionId *` and the rule); the roles decide what's copied. *Rechecked 2026-12-05:*
+    a schedule's start time does follow each deployment, both its hour and its date; an earlier
+    note here said it didn't.
   - A form function the portal doesn't know left the form's first tab blank and the final
     validation spinning, with the error only in the browser's console.
 - *Observed, not documented (2026-12-05), and built into the form:* an InfoBox's text follows its
@@ -900,7 +917,23 @@ The deploy script's own messages are in its help:
   - **Upgrading:** an audit deployed with the template's previous version, from `main`, deployed
     again with this one in 101 seconds. Its runbook moved to `PowerShell-76-billing-audit`, with
     `PowerShell-76` left unused; the daily job schedule kept its parameters, and the copy identity
-    kept exactly 13 roles.
+    kept exactly 13 roles. Repeated in the non-production tenant with the final template: one daily
+    link, with the rule it was created with.
+  - **Deploying again, in the portal:** for the resource group of an audit in an existing workspace
+    and Automation account, **Deploying again** named both, with their resource groups, until they
+    were chosen, and the account was marked *runs this audit*. For the resource group of an audit
+    with a new workspace and account, it named the workspace until it was chosen, and stayed hidden
+    for **Create a new workspace** and **Create a new Automation account**, which deploy the same
+    ones again. With fixed data in the Create UI Definition Sandbox, both warnings gave the expected
+    result in all 22 cases tried.
+  - **Removing an audit and adding it again:** the first try failed: an audit added back to an
+    existing Automation account, after its runbook and schedules were removed with the commands in
+    [Remove everything](#remove-everything), stopped with *A jobSchedule with same id already
+    exists*. Deleting a new audit's Automation account and deploying again failed the same way. The
+    template then gave the daily link a new ID on every deployment. With it, the audit went back
+    into the existing account; deploying again kept one daily link; a link created with a wrong
+    rule kept it, as described in [Troubleshooting](#troubleshooting), until its schedule was
+    deleted and the audit deployed again, which linked it to the right rule.
   - **Cloud Shell check:** the script in [How to check](#how-to-check) returned **True** for all
     three columns on both test subscriptions, and, given fixed permissions, **AssignRoles** false
     for Contributor alone and **Deploy** false for Reader and for Role Based Access Control
