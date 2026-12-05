@@ -402,8 +402,12 @@ the identity has Cost Management Reader on its subscription.
 the form starts from its defaults every time. If you choose others, the form says, under
 **Deploying again**, which ones this resource group's audit uses:
 
-- **Another workspace** moves the audit there: the daily copy writes to it from then on, and the
-  rows copied before stay in the first workspace.
+- **Another workspace in the same region** moves the audit there: the daily copy writes to it from
+  then on, and the rows copied before stay in the first workspace.
+- **A workspace in another region** makes the deployment fail with *InvalidResourceLocation*: the
+  data collection rule and the workbook stay in the region of the first workspace. To audit in
+  another region, deploy into a new resource group, then remove the old audit
+  ([Remove everything](#remove-everything)).
 - **Another Automation account** adds a second daily copy. The first account's copy keeps running,
   with its identity's roles, until you remove it from that account
   ([Remove everything](#remove-everything), steps 1 and 3).
@@ -739,6 +743,7 @@ the links, so it can't be imported as it is.
 | Deployment fails with *AuthorizationFailed*, for example on `Microsoft.Authorization/roleAssignments/write` | You're missing a role from [To deploy](#to-deploy) on that scope: a subscription, or the resource group of an existing workspace or Automation account. Get it, then deploy again with the same values: what was created is kept. |
 | Deployment fails creating the runtime environment `PowerShell-76-billing-audit` in an existing Automation account | Runtime environments aren't available in Brazil Southeast ([Learn](https://learn.microsoft.com/azure/automation/manage-runtime-environment#prerequisites)): choose another account. Otherwise open the account's **Runtime Environments**; if the portal offers **Try Runtime environment experience**, select it ([Learn](https://learn.microsoft.com/azure/automation/manage-runtime-environment#runtime-environment-experience)), then deploy again. *Not tested: the accounts in our tests already had runtime environments.* |
 | Deployment fails with *Account already exists in another resourcegroup in a subscription* | Automation account names are unique in a subscription. Keep the default name, which adds a suffix from the resource group, or choose another. |
+| Deploying again fails with *InvalidResourceLocation* on `dcr-foundry-billing-audit` | You chose an audit workspace in another region than the audit's: a resource can't change region, and the rule and the workbook keep the region of the first workspace. Choose the audit's workspace, or another in its region; **Deploying again** on the form names it. To audit in another region, deploy into a new resource group. |
 | Deployment fails with *RoleAssignmentExists* | The identity already has that role on that scope, given another way. Remove the other assignment, then deploy again. |
 | The job's output warns *Skipped 1 subscription(s) where the identity can't read cost*, and **Data checks** says *No billed data copied for this subscription* | The copy identity can't read that subscription's cost yet: Cost Management Reader can take up to 30 minutes to apply, so wait for the next copy or start one. If it persists on an Enterprise Agreement subscription, ask your enterprise administrator whether account owners can view charges ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal)). |
 | The job's output warns *Claude CCU is billed on N Foundry resource(s) the identity can't read* | Expected when you didn't select those resources: their bill is copied, but not their tokens, so they aren't compared. To audit them, deploy again with them selected. |
@@ -934,6 +939,10 @@ The deploy script's own messages are in its help:
     into the existing account; deploying again kept one daily link; a link created with a wrong
     rule kept it, as described in [Troubleshooting](#troubleshooting), until its schedule was
     deleted and the audit deployed again, which linked it to the right rule.
+  - **Another workspace when deploying again:** with a workspace in another region, the deployment
+    failed with *InvalidResourceLocation* on the rule (*already exists in location 'eastus2' ... cannot
+    be created in location 'westus2'*); the rule kept its region and its workspace, and no tables
+    were added to the other workspace.
   - **Cloud Shell check:** the script in [How to check](#how-to-check) returned **True** for all
     three columns on both test subscriptions, and, given fixed permissions, **AssignRoles** false
     for Contributor alone and **Deploy** false for Reader and for Role Based Access Control

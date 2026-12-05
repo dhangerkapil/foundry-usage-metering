@@ -543,9 +543,10 @@ again with the same name, so an audit removed and deployed again, or deployed in
 deleted and created again, failed. Automation keeps one job schedule per runbook and schedule
 anyway, so each deployment asks with a new ID, and gets the existing link when there is one.
 
-When the resource group already holds an audit, the form names the workspace and the Automation
-account that audit uses, under **Deploying again**, if you choose others: it starts from its
-defaults every time, and another account would leave the first one's daily copy running.
+When the resource group already holds an audit, the form names the workspace, with its region, and
+the Automation account that audit uses, under **Deploying again**, if you choose others: it starts
+from its defaults every time; a workspace in another region fails, because the rule can't change
+region; and another account would leave the first one's daily copy running.
 
 **REJECTED: a runtime environment named like the common `PowerShell-76`.** In an existing account,
 deploying one of the same name would replace that environment, and its packages, under the
