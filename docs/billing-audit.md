@@ -147,13 +147,15 @@ The full tables, item by item, with what you see without the setting, are in the
 
 ## Set it up
 
-Follow the [implementation guide](billing-audit-implementation-guide.md). In five steps, it
-turns on Foundry's logs, deploys the audit for Foundry resources in any subscription, resource group
-and region, and schedules the daily copy of billed usage. It also lists every role and known
-problem, how to send your gateway's records, and how to add the workbook or the two dashboards by
-hand, for example from your own pipeline. The [user guide](billing-audit-user-guide.md) explains
-each workbook tab and the two dashboards with Grafana, and how to audit a closed month. Every script
-parameter is in the [script reference](billing-audit-script-reference.md).
+Follow the [implementation guide](billing-audit-implementation-guide.md). In six steps, it checks
+the prerequisites and your roles, lets you use your existing workspace and Automation account or
+create new ones, deploys the audit for Foundry resources in any subscription, resource group and
+region with the **Deploy to Azure** button, checks that it works, and gives people access. It also
+covers turning on Foundry's logs, every known problem, how to send your gateway's records, and how
+to add the workbook or the two dashboards by hand, for example from your own pipeline. The
+[user guide](billing-audit-user-guide.md) explains each workbook tab and the two dashboards with
+Grafana, and how to audit a closed month. Every script parameter is in the
+[script reference](billing-audit-script-reference.md).
 
 To present the whole audit to a customer, follow the
 [billing audit demo runbook](billing-audit-demo-runbook.md): 15 steps in 45 minutes, models billed
@@ -511,6 +513,38 @@ proven there.
 would be silently left out. The list is an Azure Resource Graph query that runs as the viewer when
 the dashboard opens.
 
+### Deploy with one form, onto new or existing resources
+
+The **Deploy to Azure** form deploys everything, including the copy identity's roles. It uses an
+existing Log Analytics workspace by default, since most teams have one, and creates a new
+Automation account by default. Its **Basics** tab reads the deployer's permissions on the
+subscription and says whether they can create resources and assign roles, before anything is
+deployed. In an existing Automation account, the deployment adds a runtime environment of its own,
+`PowerShell-76-billing-audit`, the runbook and two schedules, and changes nothing else.
+
+**REJECTED: an existing Automation account as the default.** It saves one resource, but every
+runbook in an account can use the account's system-assigned managed identity, so it would hand the
+copy's access to runbooks the audit doesn't control: reading bills and metrics, and writing rows
+into the audit's tables, which would change what the audit reports.
+
+**One Automation account runs one audit.** The copy reads everything its identity can see, so a
+second audit in the same account would copy the first one's bills and metrics into its own
+workspace, and the reverse; and Automation would keep the first audit's settings for the shared
+daily copy. The runbook's description records its audit's resource group, and the form leaves out
+accounts that already run another audit.
+
+**REJECTED: per-audit names for the runbook and schedules, so several audits could share one
+account.** Each would get its own daily copy, but the account's one identity would hold every
+audit's roles, so each copy would still read the other audits' data into its own workspace.
+
+**REJECTED: a runtime environment named like the common `PowerShell-76`.** In an existing account,
+deploying one of the same name would replace that environment, and its packages, under the
+runbooks that use it.
+
+**REJECTED: blocking Create when the access check fails.** The check reads only the actions of the
+deployer's roles: it can't see conditions or deny assignments, and it can warn about a custom role
+that would work. So it warns, and the deployment itself is the final check.
+
 ## What we verified
 
 The tests below were run on 2026-10-25, in two tenants, against live data at list price; the last
@@ -629,11 +663,13 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
 
 ## Limits and risks
 
-- **The per-request token fields aren't documented.** Microsoft Learn doesn't document them, and
-  the usage log gained `cacheWriteTokens` and the long-context fields in mid-October 2026. Before
-  that, cache writes were counted as ordinary input. The Data checks tab lists every field and
-  flags new ones. Confirm the fields with Microsoft before you treat them as audit evidence. Your
-  gateway's record, read from the API response, is the steadier source.
+- **The per-request token fields changed recently.** Microsoft Learn now documents the fields of
+  `AzureOpenAIRequestUsage`
+  ([Learn](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#azure-openai-request-usage-fields)),
+  including `cacheWriteTokens` and the long-context fields that the usage log gained in mid-October
+  2026. Before that, cache writes were counted as ordinary input. Fields can still be added, so the
+  Data checks tab lists every field and flags new ones. Your gateway's record, read from the API
+  response, is the steadier source.
 - **Audit closed months.** Cost Management can rerate the open month until the invoice is issued,
   and its costs exclude credits and taxes. Compare Cost Management with the invoice separately.
 - **Some billing isn't per token, so it can't be audited from token logs.** Examples are
@@ -661,11 +697,16 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
 - **Cross-workspace queries have a ceiling.** One query can include up to 100 workspaces, and it
   slows down with many
   ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#considerations)).
-  Above a handful of logs workspaces, consider one audit per geography.
+  Above a handful of logs workspaces, consider one audit per geography, each with its own
+  Automation account.
 - **Azure Automation was tested in two tenants.** The Deploy to Azure template's runbook, managed
   identity and first-copy schedules ran in a test subscription and in a non-production tenant, and
   the portal steps for a hand-made schedule in one test subscription. We haven't watched a month of
   scheduled daily runs.
+- **Existing resources were tested in one subscription.** An existing workspace and Automation
+  account in another resource group and region worked through the portal form; in another
+  subscription they're untested, because each test tenant has one subscription. Automation accounts
+  created before runtime environments existed are untested too.
 - **Restated days change the totals.** Cost Management can restate a recent day, so the workbook
   uses the newest copy of each day and leaves out today and yesterday. Azure Monitor can also
   revise a past day's token totals slightly
@@ -707,7 +748,7 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
 - **Protect end-user identifiers:** send a pseudonymous ID in `end_user` rather than an email
   address, and treat the table as personal data.
 - **Who needs which role:** see [Who can see what](#who-can-see-what) for each view, and the
-  implementation guide's [roles](billing-audit-implementation-guide.md#roles-you-need)
+  implementation guide's [roles](billing-audit-implementation-guide.md#6-give-people-access)
   for everyone else. No viewer needs Cost Management access; only the copy job reads it.
 
 ## Running cost

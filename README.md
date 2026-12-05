@@ -27,15 +27,31 @@ queries from the request-level guide.
 
 ### Deploy the billing audit
 
-[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2Fazuredeploy.json/createUIDefinitionUri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2FcreateUiDefinition.json)
-
 One form in the Azure portal deploys the billing audit into your subscription in about two
 minutes: the audit tables, the daily copy in Azure Automation with every role it needs, and the
-workbook, the two dashboards with Grafana, or both. The daily copy also reads Anthropic's Claude
-list rates, so the Claude (CCU) audit keeps its prices current by itself. You need **Owner** on the
-subscription you deploy to and on each subscription with Foundry resources you audit. Roles, the
-form and how to check it works: the
-[implementation guide](docs/billing-audit-implementation-guide.md).
+workbook, the two dashboards with Grafana, or both. It can use your existing Log Analytics
+workspace and Automation account, or create new ones. The daily copy also reads Anthropic's Claude
+list rates, so the Claude (CCU) audit keeps its prices current by itself.
+
+Before you select the button, check the
+[prerequisites](docs/billing-audit-implementation-guide.md#1-check-the-prerequisites) and
+[your roles](docs/billing-audit-implementation-guide.md#2-check-your-roles):
+
+- **Owner**, or **Contributor** plus **Role Based Access Control Administrator**, on the
+  subscription you deploy to and on each subscription with Foundry resources you audit. The form
+  checks your roles on the subscription you deploy to.
+- Foundry resources in the Microsoft Entra tenant you deploy from. On an Enterprise Agreement,
+  account owners must be allowed to view charges.
+- For the per-request audit of Azure OpenAI and the other models billed in tokens, Foundry's
+  diagnostic logs in a workspace
+  ([Enable diagnostic logging for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging)).
+  The Claude (CCU) audit doesn't need them.
+
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2Fazuredeploy.json/createUIDefinitionUri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2FcreateUiDefinition.json)
+
+The [implementation guide](docs/billing-audit-implementation-guide.md) walks through choosing new
+or existing resources, the form, checking that it works, and the roles to give the people who use
+the audit.
 
 > **Figures here were measured on 2026-10-06 / 2026-10-07** against one Foundry (AIServices)
 > account in `eastus2` running **29 deployments across five publishers** — OpenAI, Anthropic,
@@ -630,8 +646,9 @@ windows with idle edges.
 
 ### The join key is `apim-request-id`
 
-> **Observed, not documented.** Microsoft publishes no schema for `AzureOpenAIRequestUsage` and
-> no statement that `CorrelationId` equals any response header. Re-verify it rather than
+> **Observed, not documented.** Microsoft documents the fields of `AzureOpenAIRequestUsage`
+> ([Learn](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#azure-openai-request-usage-fields)),
+> but makes no statement that `CorrelationId` equals any response header. Re-verify it rather than
 > building an unmonitored billing pipeline on it.
 
 `CorrelationId` on the log row equals the **`apim-request-id`** response header. That is the

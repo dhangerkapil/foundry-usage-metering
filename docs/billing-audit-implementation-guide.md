@@ -1,40 +1,61 @@
 # Implementation guide: Foundry billing audit
 
-One button deploys the Foundry billing audit into your Azure subscription, with its roles and its
-daily copy. To read the audit once it's deployed, see the [user guide](billing-audit-user-guide.md).
-For why it's built this way, see the [design document](billing-audit.md).
-
-[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2Fazuredeploy.json/createUIDefinitionUri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2FcreateUiDefinition.json)
-
-## Deploy in three steps
+The **Deploy to Azure** button deploys the Foundry billing audit into your Azure subscription: the
+audit tables, the daily copy with every role it needs, and the workbook, the dashboards with
+Grafana, or both. Work through the steps in order. The button is in step 4, after the checks that
+let it succeed the first time. To read the audit once it's deployed, see the
+[user guide](billing-audit-user-guide.md); for why it's built this way, the
+[design document](billing-audit.md).
 
 | Step | What you do | How long |
 |---|---|---|
-| [1. Check your roles](#roles-you-need) | **Owner** on the subscription you deploy to and on each subscription with a Foundry resource you audit | A few minutes |
-| [2. Deploy](#deploy) | Select **Deploy to Azure**, fill in the form, and select **Create** | About 10 minutes, then about 2 minutes to deploy |
-| [3. Check that it works](#check-that-it-works) | Open the workbook or the dashboards after the first copy | The first copy starts an hour after the deployment |
+| [1. Check the prerequisites](#1-check-the-prerequisites) | Your Foundry resources, network access, cost data, and Foundry's logs if you audit Azure OpenAI per request | 10 minutes |
+| [2. Check your roles](#2-check-your-roles) | **Owner**, or **Contributor** plus **Role Based Access Control Administrator**, on each subscription the audit touches | 5 minutes |
+| [3. Choose new or existing resources](#3-choose-new-or-existing-resources) | A resource group, an audit workspace and an Automation account: new or existing | 5 minutes |
+| [4. Deploy](#4-deploy) | Select **Deploy to Azure**, fill in the form, and select **Create** | 10 minutes, then about 2 minutes to deploy |
+| [5. Check that it works](#5-check-that-it-works) | Open the workbook or the dashboards after the first copy | The first copy starts an hour after the deployment |
+| [6. Give people access](#6-give-people-access) | Roles for the people who read the audit and run it | 5 minutes |
 
-The deployment does everything else: the tables, the daily copy in Azure Automation, every role
-the copy needs, and the workbook, the dashboards with Grafana, or both. The audit of Claude, billed
-in Claude Consumption Units (CCU), works from there. The per-request audit of Azure OpenAI and the
-other models billed in tokens also needs [Foundry's logs turned on](#turn-on-foundrys-logs).
+The deployment does the rest: the tables, the daily copy in Azure Automation, every role the copy
+needs, and the views. The audit of Claude, billed in Claude Consumption Units (CCU), works from
+there. The per-request audit of Azure OpenAI and the other models billed in tokens also needs
+[Foundry's logs turned on](#turn-on-foundrys-logs).
 
 **Optional:** [send your gateway's records](#optional-send-your-gateways-records), to check each
 request and not just the daily totals.
 
-**Reference:**
+**Reference:** [Copy every day](#copy-every-day), [Turn on Foundry's logs](#turn-on-foundrys-logs),
 [What needs Foundry's diagnostic setting, and what doesn't](#what-needs-foundrys-diagnostic-setting-and-what-doesnt),
 [Other ways to deploy](#other-ways-to-deploy), [Troubleshooting](#troubleshooting),
 [Remove everything](#remove-everything), [Sources](#sources).
 
-## Roles you need
+## 1. Check the prerequisites
+
+| You need | Why | How to check |
+|---|---|---|
+| **Foundry resources** to audit | The audit reads them. It creates none, and changes nothing on them but one read role for the copy | Kind **AIServices** (Foundry) or **OpenAI** (Azure OpenAI), in any subscription and region of the Microsoft Entra tenant you deploy from. The form lists every one you can read |
+| **A subscription and a resource group** for the audit | The data collection rule, the workbook and the dashboards go there, and a new workspace and Automation account if you choose them | A new resource group is simplest. An existing one works too: the deployment adds to it and removes nothing |
+| **A region** | For a new workspace, a new Automation account and the dashboards | The form offers only regions where Automation, dashboards with Grafana, Log Analytics workspaces and data collection rules are all available. The copy runs on an Automation runtime environment, which every public region has except Brazil Southeast ([Learn](https://learn.microsoft.com/azure/automation/manage-runtime-environment#prerequisites)) |
+| **Network access for the copy** | The copy runs as an Azure Automation cloud job. It calls Azure Resource Manager and Cost Management (`management.azure.com`), the data collection rule's ingestion endpoint (`*.ingest.monitor.azure.com`) and Anthropic's pricing page (`platform.claude.com`). It doesn't call the Foundry resources' own endpoints, so Foundry resources behind private endpoints are fine | **An existing Automation account** needs public network access: with it off, an account runs jobs only on Hybrid Runbook Workers, not in the cloud ([Learn](https://learn.microsoft.com/azure/automation/how-to/private-link-security#hybrid-runbook-worker-scenario)). The form lists only accounts that have it. **An existing audit workspace** must accept rows through the rule's own ingestion endpoint: a workspace reached through private link needs a data collection endpoint instead ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview#endpoint)), which this deployment doesn't create. For such a workspace, choose a new one |
+| **Cost data you can read** | The copy reads billed usage from Cost Management | On an Enterprise Agreement, the enterprise administrator must let account owners view charges ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal)) |
+| **Azure Policy** that allows the deployment | A policy can deny what the deployment creates, or require tags | It creates an Automation account with public network access on and local authentication off, a data collection rule, a workbook, two dashboards and, if you choose, a workspace. If policy requires tags, fill in the form's **Tags** tab; if it denies one of these, ask for an exemption first |
+| **Resource providers** | The first deployment in a subscription registers the providers it uses | Azure "automatically registers the resource providers defined in the template", with the `/register/action` permission, which "is included in the Contributor and Owner roles" ([Learn](https://learn.microsoft.com/azure/azure-resource-manager/management/resource-providers-and-types#register-resource-provider)) |
+| **Foundry's diagnostic logs**, only for the request-level audit | The audit of Azure OpenAI and the other models billed in tokens compares each logged request with the bill | A diagnostic setting on each Foundry resource that sends **Azure OpenAI Request Usage** and **Request and Response Logs** to a Log Analytics workspace, as in Microsoft's [Enable diagnostic logging for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging). Logs can take up to two hours to appear. Steps: [Turn on Foundry's logs](#turn-on-foundrys-logs). The Claude (CCU) audit doesn't need them |
+
+## 2. Check your roles
 
 ### To deploy
 
-**Owner** on the subscription you deploy to, and on each subscription that holds a Foundry
-resource you audit. Or **Contributor** plus **Role Based Access Control Administrator** (or User
-Access Administrator) on the same subscriptions. If you add the tables to an existing workspace in
-another resource group, you also need **Contributor** on that resource group.
+| Where | Role you need | Why |
+|---|---|---|
+| The subscription you deploy to | **Owner**, or **Contributor** plus **Role Based Access Control Administrator** | The deployment creates resources there, deploys at the subscription, and gives the copy identity Cost Management Reader on the subscription and Monitoring Metrics Publisher on the data collection rule |
+| Each other subscription with a Foundry resource you select | **Owner**, or **Contributor** plus **Role Based Access Control Administrator** | It gives the copy identity Cost Management Reader on the subscription and Monitoring Reader on each selected resource, each through a deployment there |
+| The resource group of an existing workspace in another subscription | **Contributor** or **Log Analytics Contributor** | It adds the six tables through a deployment in that resource group |
+| The resource group of an existing Automation account in another subscription | **Contributor** or **Automation Contributor** | It adds the runtime environment, the runbook and the schedules through a deployment in that resource group |
+
+User Access Administrator works in place of Role Based Access Control Administrator. An existing
+workspace or Automation account in the subscription you deploy to needs nothing more: your role on
+the subscription covers it.
 
 Why at the subscription, and not only the resource group:
 
@@ -43,16 +64,75 @@ Why at the subscription, and not only the resource group:
 | Creates the resource group, if you create a new one, and deploys into it | `Microsoft.Resources/subscriptions/resourceGroups/write` and `Microsoft.Resources/deployments/*` ([Learn](https://learn.microsoft.com/azure/azure-resource-manager/templates/deploy-to-azure-button#required-permissions)) | Owner, Contributor |
 | Gives the copy identity **Cost Management Reader** on each subscription, through a deployment at that subscription | `Microsoft.Authorization/roleAssignments/write` at the subscription ([Learn](https://learn.microsoft.com/azure/role-based-access-control/role-assignments-steps#step-4-check-your-prerequisites)), and `Microsoft.Resources/deployments/*` there | Owner; or Contributor plus Role Based Access Control Administrator |
 | Gives the copy identity **Monitoring Reader** on each Foundry resource, through a deployment in the resource's group | The same two, on the Foundry resource and its resource group | Owner; or Contributor plus Role Based Access Control Administrator |
-| Registers the `Microsoft.Dashboard` resource provider, the first time, for the dashboards | `/register/action`, which "is included in the Contributor and Owner roles" ([Learn](https://learn.microsoft.com/azure/azure-resource-manager/management/resource-providers-and-types#register-resource-provider)) | Owner, Contributor |
+| Adds the tables to an existing workspace, or the runbook to an existing Automation account, through a deployment in its resource group | `Microsoft.Resources/deployments/*`, and write access to the workspace or the account | Owner, Contributor; **Log Analytics Contributor** has `Microsoft.OperationalInsights/*` ([Learn](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/monitor#log-analytics-contributor)), **Automation Contributor** `Microsoft.Automation/automationAccounts/*` ([Learn](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/management-and-governance#automation-contributor)), and both `Microsoft.Resources/deployments/*` |
+| Registers resource providers, the first time | `/register/action` ([Learn](https://learn.microsoft.com/azure/azure-resource-manager/management/resource-providers-and-types#register-resource-provider)) | Owner, Contributor |
 
-New role assignments take up to 30 minutes to apply
-([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/tutorial-logs-ingestion-portal#assign-permissions-to-the-dcr)),
-which is why the first copy waits an hour.
+**Before you start:**
+
+- **Activate eligible roles.** If a role is eligible in Privileged Identity Management rather than
+  active, it "requires a user to perform one or more actions to use the role"
+  ([Learn](https://learn.microsoft.com/azure/role-based-access-control/pim-integration#pim-functionality)):
+  activate it under **My roles** in Privileged Identity Management
+  ([Learn](https://learn.microsoft.com/entra/id-governance/privileged-identity-management/pim-resource-roles-activate-your-roles#activate-a-role-in-the-microsoft-entra-admin-center))
+  before you open the form.
+- **Check conditions on Role Based Access Control Administrator.** An assignment of it can be
+  constrained to assigning only some roles
+  ([Learn](https://learn.microsoft.com/azure/role-based-access-control/delegate-role-assignments-overview#ways-to-constrain-role-assignments)).
+  Yours must allow **Monitoring Metrics Publisher**, **Cost Management Reader** and **Monitoring
+  Reader**. The checks below can't see conditions.
+- New role assignments take up to 30 minutes to apply
+  ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/tutorial-logs-ingestion-portal#assign-permissions-to-the-dcr)),
+  which is why the first copy waits an hour.
+
+### How to check
+
+Check each subscription in the table above, in one of three ways:
+
+- **The form** checks the subscription you deploy to. Its **Basics** tab reads your effective
+  permissions there and shows **Access check: Passed**, or what's missing. It checks only that
+  subscription: the **Foundry resources** tab warns when you select resources in others.
+- **The portal:** open the subscription, then **Access control (IAM)** > **View my access**. It
+  "lists your access at this scope and inherited to this scope"
+  ([Learn](https://learn.microsoft.com/azure/role-based-access-control/check-access#step-2-check-your-access)).
+- **Cloud Shell (PowerShell),** for several subscriptions at once. This asks Azure Resource Manager
+  for your effective permissions on each subscription, as the form does, and tests the actions the
+  deployment needs:
+
+  ```powershell
+  $subscriptions = '<deploy-subscription-id>', '<other-foundry-subscription-id>'
+  function Test-Action($permissions, [string] $action) {
+      foreach ($p in $permissions) {
+          $allowed = @($p.actions | Where-Object { $action -like $_ }).Count
+          $denied = @($p.notActions | Where-Object { $action -like $_ }).Count
+          if ($allowed -and -not $denied) { return $true }
+      }
+      $false
+  }
+  $create = 'Microsoft.Resources/subscriptions/resourceGroups/write', 'Microsoft.Automation/automationAccounts/write',
+      'Microsoft.OperationalInsights/workspaces/write', 'Microsoft.Insights/dataCollectionRules/write',
+      'Microsoft.Insights/workbooks/write', 'Microsoft.Dashboard/dashboards/write'
+  foreach ($s in $subscriptions) {
+      $permissions = (az rest --method get --url "https://management.azure.com/subscriptions/$s/providers/Microsoft.Authorization/permissions?api-version=2022-04-01" | ConvertFrom-Json).value
+      [pscustomobject]@{
+          Subscription    = $s
+          Deploy          = Test-Action $permissions 'Microsoft.Resources/deployments/write'
+          AssignRoles     = Test-Action $permissions 'Microsoft.Authorization/roleAssignments/write'
+          CreateResources = -not ($create | Where-Object { -not (Test-Action $permissions $_) })
+      }
+  }
+  ```
+
+  Every subscription needs **Deploy** and **AssignRoles**; the one you deploy to also needs
+  **CreateResources**.
+
+Neither the form nor the script sees conditions on role assignments, or deny assignments: the
+permissions API returns only actions and not-actions
+([Learn](https://learn.microsoft.com/rest/api/authorization/permissions/list-for-resource-group?view=rest-authorization-2022-04-01#permission)).
 
 ### What the copy identity gets
 
-The daily copy runs as the Automation account's system-assigned managed identity. The deployment
-gives it these roles, and nothing broader:
+The daily copy runs as the Automation account's system-assigned managed identity, in a new account
+or the existing one you choose. The deployment gives it these roles, and nothing broader:
 
 | Role | Scope | For |
 |---|---|---|
@@ -67,29 +147,67 @@ Foundry resource you didn't select is copied too, but without its tokens it can'
 the job warns about it and the Claude (CCU) tab leaves it out unless you select it. The
 subscription you deploy to gets Cost Management Reader too: the identity's role on the data
 collection rule makes it visible, and the copy would otherwise warn every day that it can't read
-its cost.
+its cost. With an existing Automation account, roles its identity already has on other
+subscriptions widen what the copy reads in the same way.
 
 **Your gateway's identity**, if it sends records: **Monitoring Metrics Publisher** on the data
 collection rule. Enter its object ID on the form ([details](#optional-send-your-gateways-records)).
 
-### To read the audit
+## 3. Choose new or existing resources
 
-| To | Role | Scope |
+Most teams already have a Log Analytics workspace, and some an Automation account. The form lets you
+use them, or create new ones:
+
+| Resource | Choices on the form | What the deployment does |
 |---|---|---|
-| Open the workbook | **Workbook Reader**, or Reader | The workbook ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control)) |
-| Run the workbook's queries | **Log Analytics Reader** | The audit workspace and every Foundry logs workspace ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required)). The Claude (CCU) tab reads only the audit workspace |
-| See every Foundry resource in the workbook's lists and in the request-level dashboard's **Foundry resources** list | **Reader**, or other read access | The Foundry resources, or a scope above them. Azure Resource Graph returns only the resources the viewer can read, without saying when a list is partial ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
-| Open a dashboard with Grafana | **Reader** | The dashboard ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)) |
-| Run the panels of **Foundry billing audit: Azure OpenAI and other models** | **Log Analytics Reader**, or Monitoring Reader, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name | The audit workspace and every Foundry logs workspace. Its panels run as the viewer |
-| Run the panels of **Claude (CCU) billing audit** | **Log Analytics Reader**, or Monitoring Reader | The audit workspace |
-| Save a copy of the workbook | **Workbook Contributor** | The target resource group ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control)) |
-| Edit a dashboard, for example a variable | **Contributor** | The dashboard ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)) |
+| Resource group | New or existing | Deploys into it. A new one holds only the audit, which makes it easy to remove |
+| Audit workspace | **Existing** (the default) or new | **Existing:** adds the six tables and changes none of the workspace's settings; the data collection rule and the workbook go in its region. **New:** `law-foundry-billing-audit`, in the resource group and region you choose |
+| Automation account | **New** (the default) or existing | **New:** an account with a system-assigned managed identity, local authentication off, and only the audit's runbook. **Existing:** adds the runtime environment `PowerShell-76-billing-audit`, the runbook `Copy-FoundryBilledUsage` and two schedules, gives the account's identity the copy's three roles, and changes nothing else on the account |
+| Foundry resources | Existing only | Gives the copy identity Monitoring Reader on each one, and changes nothing else |
+| Workspaces with Foundry's logs | Existing only, optional | Only reads them |
+| Data collection rule, workbook, dashboards | Always created, and updated by each later deployment | `dcr-foundry-billing-audit`, **Foundry billing audit**, and the two dashboards |
 
-## Deploy
+**Which workspace:** any workspace you can read, in any resource group, subscription or region of
+the tenant, if it accepts rows through the rule's ingestion endpoint
+([prerequisites](#1-check-the-prerequisites)). In our largest test, with 11 Foundry resources, each
+copy wrote about 2,100 rows. A new workspace keeps the audit's data and retention apart from
+everything else.
 
-Select **Deploy to Azure** at the top of this page. It opens a form in the Azure portal for
-[azuredeploy.json](../billing-audit/azuredeploy.json), built from
-[azuredeploy.bicep](../billing-audit/azuredeploy.bicep), with
+**Which Automation account:** a new one is the default, because the copy identity's roles then stay
+with the audit. Every runbook in an account can use its system-assigned managed identity, so in a
+shared account each runbook could also read your bills and your Foundry resources' metrics, and
+write rows into the audit's tables, which would change what the audit reports. Choose an existing
+account only if it runs runbooks you trust. It needs a system-assigned managed identity and public
+network access, and can't be in Brazil Southeast; the form lists only accounts that qualify. We
+rejected making an existing account the default: it saves one resource, but hands the audit's roles
+to runbooks the audit doesn't control.
+
+**One Automation account runs one audit.** The copy reads everything its identity can see, so two
+audits in one account would each copy the other's bills and metrics into their own workspace; and
+the second audit's daily copy would keep the first one's settings. So the form leaves out accounts
+that already run the billing audit of another resource group: the audit's runbook records its
+resource group in its description. For one audit per geography, give each its own account. The
+command line doesn't check this.
+
+**In another subscription:** an existing workspace or Automation account can be in any subscription
+of the tenant, with the roles in [To deploy](#to-deploy). *Not tested:* our test tenants each have
+one subscription, so we tested both in another resource group and region, not another subscription.
+
+**Cost:** the audit's running cost is the data in the workspace
+([Log Analytics pricing](https://azure.microsoft.com/pricing/details/monitor/)) and the daily
+copy's job minutes ([Automation pricing](https://azure.microsoft.com/pricing/details/automation/)).
+In our tests a copy took 1 to 11 minutes, longer when Cost Management throttled it. Dashboards with
+Grafana have no cost of their own
+([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview)).
+
+## 4. Deploy
+
+With the checks done, select **Deploy to Azure**:
+
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2Fazuredeploy.json/createUIDefinitionUri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2FcreateUiDefinition.json)
+
+It opens a form in the Azure portal for [azuredeploy.json](../billing-audit/azuredeploy.json), built
+from [azuredeploy.bicep](../billing-audit/azuredeploy.bicep), with
 [createUiDefinition.json](../billing-audit/createUiDefinition.json) as its form
 ([how the button works](https://learn.microsoft.com/azure/azure-resource-manager/templates/deploy-to-azure-button)).
 
@@ -97,49 +215,49 @@ Select **Deploy to Azure** at the top of this page. It opens a form in the Azure
   (**Settings** > **Directories + subscriptions**). The form lists resources only from the directory
   you're in.
 - **The portal asks "Do you trust the authors code?"** Select **Yes, I trust the authors**. The
-  form's code lists your Foundry resources and workspaces from Azure Resource Graph, as you, in your
-  browser. With **No**, those lists stay empty.
+  form's code lists your Foundry resources, workspaces and Automation accounts from Azure Resource
+  Graph, and reads your permissions, as you, in your browser. With **No**, the lists stay empty.
 
 ### Fill in the form
 
 | Tab | Field | What to choose |
 |---|---|---|
-| Basics | **Subscription**, **Resource group** | Where the audit goes. A new resource group is simplest: **Create new**, for example `rg-foundry-billing-audit`. |
-| Basics | **Region** | Region of the Automation account and the dashboards. The list shows only regions where Automation, dashboards with Grafana, workspaces and data collection rules are all available. |
+| Basics | **Subscription**, **Resource group** | Where the audit goes: **Create new**, for example `rg-foundry-billing-audit`, or an existing resource group. |
+| Basics | **Region** | Region of a new workspace, a new Automation account and the dashboards. With an existing resource group, the portal uses the group's region. |
+| Basics | **Access check** | Read it. **Passed** means your roles on this subscription let you create resources and assign roles; otherwise it says what's missing ([How to check](#how-to-check)). |
 | Basics | **Views** | **Workbook and dashboards**, **Workbook only**, or **Dashboards with Grafana only**. Each deploys the same tables and daily copy. The workbook has the most detail; the dashboards suit a team that already uses Grafana. |
-| Foundry resources | **Foundry resources to audit** | **Select all**, or the resources to audit. The list has every Foundry resource (kinds AIServices and OpenAI) you can read in this directory, with its resource group, region and subscription. |
-| Audit workspace | **Audit workspace** | **Create a new workspace** (default name `law-foundry-billing-audit`), or **Use an existing workspace** in any resource group, subscription or region. An existing workspace keeps its settings; the deployment adds the six tables, and puts the data collection rule and the workbook in the workspace's region. |
+| Foundry resources | **Foundry resources to audit** | **Select all**, or the resources to audit. The list has every Foundry resource (kinds AIServices and OpenAI) you can read in this directory, with its resource group, region and subscription. If you select one in another subscription, a warning reminds you of the roles you need there. |
+| Audit workspace | **Audit workspace** | **Use an existing workspace** (the default), then choose it under **Existing workspace**: the list shows each workspace's resource group, region and subscription. Or **Create a new workspace**, named `law-foundry-billing-audit` by default. |
 | Foundry logs | **Workspaces with Foundry's logs** | Optional. The workspaces that receive the Foundry resources' diagnostic logs: on each Foundry resource, **Monitoring** > **Diagnostic settings**. Only the request-level audit uses them ([what needs them](#what-needs-foundrys-diagnostic-setting-and-what-doesnt)). Left empty, the workbook and dashboard start with the audit workspace, and you can choose them there later. |
+| Daily copy | **Automation account** | **Create a new Automation account** (the default), or **Use an existing Automation account** and choose it under **Existing Automation account** ([which to choose](#3-choose-new-or-existing-resources)). |
 | Daily copy | **Daily copy at** | The UTC hour of the daily copy. Keep 06:00 or later: Cost Management usually has the previous day within 8 to 24 hours ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/understand-cost-mgt-data#cost-and-usage-data-updates-and-retention)). |
 | Daily copy | **Other identities that upload rows** | Optional. Object IDs of service principals that write rows too, such as your API gateway's managed identity. |
-| Tags | | Tags for each resource type, if your organization requires them. |
+| Tags | | Tags for each resource type, if your organization requires them. With an existing Automation account, its tags go on the runtime environment and the runbook, not on the account. |
 
-Select **Review + create**. When the portal shows that validation passed, select **Create**. The
-deployment takes about two minutes.
+Select **Review + create**, check the summary, and select **Create** once the portal has validated
+the template. The deployment takes about two minutes.
 
 ### What it deploys
 
-| Resource | Name | Region | For |
+| Resource | Name | Where | For |
 |---|---|---|---|
-| Log Analytics workspace, if you chose a new one | `law-foundry-billing-audit` | The form's region | The audit tables |
-| Six tables in the audit workspace | `FoundryBilledUsage_CL`, `FoundryClaudeBilledUsage_CL`, `FoundryTokenMetrics_CL`, `FoundryDeployments_CL`, `FoundryClaudeRates_CL`, `FoundryGatewayRequests_CL` | The workspace's | Billed usage, Claude's billed CCU, token metrics, deployments, Anthropic's list rates, and your gateway's records ([details](billing-audit-script-reference.md#the-audit-tables)) |
-| Data collection rule | `dcr-foundry-billing-audit` | The workspace's, as a rule must be ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview)) | Accepts the rows, through the Logs Ingestion API |
-| Automation account, with a system-assigned managed identity | `aa-foundry-billing-audit-` and a suffix: Automation account names are unique in a subscription | The form's | Runs the daily copy |
-| Runtime environment and runbook | `PowerShell-76` (PowerShell 7.6, no modules) and `Copy-FoundryBilledUsage` | The form's | [Copy-FoundryBilledUsage.ps1](../billing-audit/Copy-FoundryBilledUsage.ps1), downloaded from this repository, the same version as the template |
-| Two schedules | `foundry-billing-audit-daily`, and `foundry-billing-audit-first-copy-` and a suffix | | Every day at the hour you chose, and once an hour after this deployment |
-| Workbook, unless **Views** is dashboards only | **Foundry billing audit** | The workspace's | Opens with your subscriptions, workspaces and Foundry resources selected |
-| Two dashboards with Grafana, unless **Views** is workbook only | `foundry-billing-audit` and `claude-ccu-billing-audit` | The form's | **Foundry billing audit: Azure OpenAI and other models** and **Claude (CCU) billing audit**. Each links to the other and to the workbook. Dashboards with Grafana have no cost of their own ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview)). |
+| Log Analytics workspace, if you chose a new one | `law-foundry-billing-audit` | The resource group and the form's region | The audit tables |
+| Six tables in the audit workspace | `FoundryBilledUsage_CL`, `FoundryClaudeBilledUsage_CL`, `FoundryTokenMetrics_CL`, `FoundryDeployments_CL`, `FoundryClaudeRates_CL`, `FoundryGatewayRequests_CL` | The audit workspace | Billed usage, Claude's billed CCU, token metrics, deployments, Anthropic's list rates, and your gateway's records ([details](billing-audit-script-reference.md#the-audit-tables)) |
+| Data collection rule | `dcr-foundry-billing-audit` | The resource group, in the workspace's region, as a rule must be ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview#data-collection-rule)) | Accepts the rows, through the Logs Ingestion API |
+| Automation account, if you chose a new one, with a system-assigned managed identity | `aa-foundry-billing-audit-` and a suffix: Automation account names are unique in a subscription | The resource group and the form's region | Runs the daily copy |
+| Runtime environment and runbook | `PowerShell-76-billing-audit` (PowerShell 7.6, no modules) and `Copy-FoundryBilledUsage` | The Automation account, new or existing | [Copy-FoundryBilledUsage.ps1](../billing-audit/Copy-FoundryBilledUsage.ps1), downloaded from this repository, the same version as the template. The runtime environment has its own name so an existing account's environments, and the runbooks that use them, stay as they are |
+| Two schedules | `foundry-billing-audit-daily`, and `foundry-billing-audit-first-copy-` and a suffix | The Automation account | Every day at the hour you chose, and once an hour after this deployment |
+| Workbook, unless **Views** is dashboards only | **Foundry billing audit** | The resource group, in the workspace's region | Opens with your subscriptions, workspaces and Foundry resources selected |
+| Two dashboards with Grafana, unless **Views** is workbook only | `foundry-billing-audit` and `claude-ccu-billing-audit` | The resource group and the form's region | **Foundry billing audit: Azure OpenAI and other models** and **Claude (CCU) billing audit**. Each links to the other and to the workbook |
 | Role assignments | | | The [copy identity's roles](#what-the-copy-identity-gets) |
 
-It doesn't turn on Foundry's diagnostic settings, change an existing workspace's settings, or
-change the Foundry resources beyond the role assignments on them. The audit's running cost is the
-data in the workspace ([Log Analytics pricing](https://azure.microsoft.com/pricing/details/monitor/))
-and the daily copy's job minutes ([Automation pricing](https://azure.microsoft.com/pricing/details/automation/)):
-in our tests a copy took 1 to 11 minutes, longer when Cost Management throttled it.
+It doesn't turn on Foundry's diagnostic settings, change an existing workspace's or Automation
+account's settings, or change the Foundry resources beyond the role assignments on them.
 
 ### From the command line
 
-The same template deploys with the Azure CLI. Put the Foundry resource IDs in a parameters file:
+The same template deploys with the Azure CLI. Put the Foundry resource IDs, and any existing
+workspace or Automation account, in a parameters file:
 
 ```powershell
 az group create --subscription <subscription-id> --name rg-foundry-billing-audit --location eastus2
@@ -155,19 +273,25 @@ az deployment group create --subscription <subscription-id> --resource-group rg-
   "parameters": {
     "foundryResourceIds": { "value": [ "/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.CognitiveServices/accounts/<name>" ] },
     "logsWorkspaceResourceIds": { "value": [ "/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.OperationalInsights/workspaces/<name>" ] },
+    "existingWorkspaceResourceId": { "value": "/subscriptions/<subscription-id>/resourceGroups/<rg>/providers/Microsoft.OperationalInsights/workspaces/<name>" },
+    "existingAutomationAccountResourceId": { "value": "" },
     "views": { "value": "Both" }
   }
 }
 ```
 
-Every parameter is in the [script reference](billing-audit-script-reference.md#azuredeploybicep).
-Deploy from `--template-uri`, not a local file: the Automation account downloads the copy script
-from next to the template, so a local file falls back to the version on `main`.
+Leave `existingWorkspaceResourceId` or `existingAutomationAccountResourceId` empty, or out, to
+create a new one. Use an existing Automation account for one audit only: the form checks this, the
+command line doesn't ([why](#3-choose-new-or-existing-resources)). Every parameter is in the
+[script reference](billing-audit-script-reference.md#azuredeploybicep). Deploy from
+`--template-uri`, not a local file: the Automation account downloads the copy script from next to
+the template, so a local file falls back to the version on `main`.
 
-## Check that it works
+## 5. Check that it works
 
 1. **The deployment's outputs.** On the deployment page, select **Outputs**: `workbookUrl`,
-   `auditDashboardUrl`, `claudeDashboardUrl`, and `firstCopyUtc`, when the first copy runs.
+   `auditDashboardUrl`, `claudeDashboardUrl`, `automationAccountResourceId`, and `firstCopyUtc`,
+   when the first copy runs.
 2. **The first copy.** After `firstCopyUtc`, open the Automation account > **Process Automation**
    > **Jobs**. The job's status is **Completed**, and its **Output** ends with one line per table,
    for example `Sent 149 rows to Custom-FoundryBilledUsage.` and
@@ -176,8 +300,12 @@ from next to the template, so a local file falls back to the version on `main`.
    give them up to 30 minutes after the job.
 4. **The workbook** (`workbookUrl`, or **Monitor** > **Workbooks** > **Foundry billing audit**):
    - **Data checks** > **Copies of billed data from Cost Management** lists the copy.
-   - **Claude (CCU)**: the status tiles show **Token metrics copied**, **Claude's bill copied**,
-     and **Anthropic list rates** as **Live**.
+   - **Claude (CCU)**: the status tiles show **Token metrics copied** as *Complete* and
+     **Anthropic list rates** as **Live**. In a new audit, **Claude's bill copied** reads
+     *Incomplete* for a period that starts before the first day of last month: the first copy reads
+     the bill from that day on. Choose a shorter period, or copy the earlier days once by starting
+     the runbook with **From** set to the first day you need
+     ([parameters](billing-audit-script-reference.md#copy-foundrybilledusageps1)).
    - **Audit summary** fills in if the Foundry logs are on. *Billed but no Foundry logs* in
      **Data checks** means they aren't, or go to a workspace that isn't selected: see
      [Turn on Foundry's logs](#turn-on-foundrys-logs).
@@ -186,12 +314,53 @@ from next to the template, so a local file falls back to the version on `main`.
 
 **To copy now** rather than wait: open the Automation account > **Runbooks** >
 **Copy-FoundryBilledUsage** > **Start**, with **SubscriptionId** `*` and the
-`dataCollectionRuleImmutableId` and `logsIngestionEndpoint` outputs. Role assignments can take up
-to 30 minutes to apply, so a copy started right after the deployment can fail with HTTP 403; start
-it again later.
+`dataCollectionRuleImmutableId` and `logsIngestionEndpoint` outputs. This needs **Automation
+Operator** on the account, or a role above it ([step 6](#to-run-and-maintain-it)). Role assignments
+can take up to 30 minutes to apply, so a copy started right after the deployment can fail with
+HTTP 403; start it again later.
 
 Billing arrives a day late, so today's and yesterday's usage isn't in the audit yet. To read the
 audit, follow the [user guide](billing-audit-user-guide.md).
+
+## 6. Give people access
+
+The deployment gives roles only to the copy identity. Give the people who use the audit their own,
+preferably through groups rather than individual users
+([Learn](https://learn.microsoft.com/azure/role-based-access-control/best-practices#assign-roles-to-groups-not-users)).
+
+### To read the audit
+
+| To | Role | Scope |
+|---|---|---|
+| Open the workbook | **Workbook Reader**, or Reader | The workbook ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control)) |
+| Run the workbook's queries | **Log Analytics Reader** | The audit workspace and every Foundry logs workspace ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required)). The Claude (CCU) tab reads only the audit workspace |
+| See every Foundry resource in the workbook's lists and in the request-level dashboard's **Foundry resources** list | **Reader**, or other read access | The Foundry resources, or a scope above them. Azure Resource Graph returns only the resources the viewer can read, without saying when a list is partial ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
+| Open a dashboard with Grafana | **Reader** | The dashboard ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)) |
+| Run the panels of **Foundry billing audit: Azure OpenAI and other models** | **Log Analytics Reader**, or Monitoring Reader, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name | The audit workspace and every Foundry logs workspace. Its panels run as the viewer |
+| Run the panels of **Claude (CCU) billing audit** | **Log Analytics Reader**, or Monitoring Reader | The audit workspace |
+
+### To run and maintain it
+
+| To | Role | Scope |
+|---|---|---|
+| Start the copy now, read its jobs and output, and change its schedules | **Automation Operator** | The Automation account. It can "view runbook name and properties and ... create and manage jobs for all runbooks in an Automation account" ([Learn](https://learn.microsoft.com/azure/automation/automation-role-based-access-control#roles-in-automation-accounts)), and its actions include job output and schedules ([Learn](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/management-and-governance#automation-operator)) |
+| Change the runbook or its runtime environment by hand | **Automation Contributor** | The Automation account ([Learn](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/management-and-governance#automation-contributor)). The next deployment puts back the template's version |
+| Save a copy of the workbook | **Workbook Contributor** | The target resource group ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-overview#access-control)) |
+| Edit a dashboard, for example a variable | **Contributor** | The dashboard ([Learn](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards)) |
+| Deploy again: update the audit, add Foundry resources, or change the hour | The roles in [To deploy](#to-deploy) | |
+| Send your gateway's records | **Monitoring Metrics Publisher**, for the gateway's identity | The data collection rule ([details](#optional-send-your-gateways-records)) |
+
+### How to give a role
+
+- **In the portal:** open the resource or resource group, then **Access control (IAM)** > **Add** >
+  **Add role assignment**. Choose the role, then **Next**, then the group, then **Review + assign**.
+- **With the Azure CLI,** for example Log Analytics Reader on the audit workspace, from the
+  deployment output `auditWorkspaceResourceId`:
+
+  ```powershell
+  az role assignment create --assignee-object-id <group-object-id> --assignee-principal-type Group `
+      --role "Log Analytics Reader" --scope <audit-workspace-resource-id>
+  ```
 
 ## Copy every day
 
@@ -243,12 +412,21 @@ and **Request and Response Logs** (`RequestResponse`). The Claude (CCU) audit do
 logs, so skip this if you audit only Claude
 ([what needs the setting](#what-needs-foundrys-diagnostic-setting-and-what-doesnt)).
 
+Microsoft's own steps are in
+[Enable diagnostic logging for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#enable-diagnostic-log-collection).
+They select four categories, "Audit Logs, Request and Response Logs, Azure OpenAI Request Usage, and
+AllMetrics", and send them to a storage account and a workspace. The audit needs only the two above,
+in a workspace: it doesn't read **Audit Logs**, and it reads the metrics from Azure Monitor directly,
+so sending **AllMetrics** too only adds ingestion cost. The same page documents the fields of
+`AzureOpenAIRequestUsage` that the audit reads
+([Learn](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#azure-openai-request-usage-fields)).
+
 For each Foundry resource, in the Azure portal:
 
 1. Open the resource, then select **Monitoring** > **Diagnostic settings** > **+ Add diagnostic setting**.
 2. Enter a name, for example `foundry-billing-audit`.
 3. Under **Logs**, select **Azure OpenAI Request Usage** and **Request and Response Logs**. Leave
-   **AllMetrics** clear: the audit reads the metrics from Azure Monitor directly.
+   **AllMetrics** clear.
 4. Under **Destination details**, select **Send to Log Analytics workspace** and a workspace. All
    the resources can use one workspace, or one per region: the audit reads several.
 5. Select **Save**.
@@ -262,8 +440,10 @@ Collecting logs in a workspace has a cost that depends on their volume
 ([Learn](https://learn.microsoft.com/azure/azure-monitor/data-collection/diagnostic-settings#controlling-costs)).
 
 Then select those workspaces in the workbook's **Foundry logs workspaces**, or deploy again with
-them selected on the form's **Foundry logs** tab. **Check it** after some traffic, with this query
-in the workspace, under **Logs**:
+them selected on the form's **Foundry logs** tab. **Check it** after some traffic: "It can take up
+to two hours before logging data is available to query and analyze"
+([Learn](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#enable-diagnostic-log-collection)).
+Run this query in the workspace, under **Logs**:
 
 ```kusto
 AzureDiagnostics
@@ -286,10 +466,16 @@ Foundry produces two kinds of monitoring data, and they reach Azure Monitor diff
   ([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#logs)).
   The audit reads two categories, both in the `AzureDiagnostics` table
   ([Learn](https://learn.microsoft.com/azure/foundry/openai/monitor-openai-reference#resource-logs)):
-  - `AzureOpenAIRequestUsage` (**Azure OpenAI Request Usage**), for OpenAI models and model-router;
+  - `AzureOpenAIRequestUsage` (**Azure OpenAI Request Usage**), for OpenAI models and model-router.
+    Learn documents its fields: each token count is "a JSON array of integers ... or null",
+    `cacheWriteTokens` is the 30-minute cache write and `cacheWriteTokens12h` the 12-hour one, with
+    separate long-context fields
+    ([Learn](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#azure-openai-request-usage-fields));
   - `RequestResponse` (**Request and Response Logs**), for the other models billed in tokens, such
     as Grok, DeepSeek, Llama, Mistral and Cohere
     ([why each](billing-audit.md#choose-the-log-source-per-model-and-drop-microsofts-internal-copies)).
+    Learn lists its `promptTokens`, `completionTokens`, `modelName` and `modelDeploymentName`
+    ([Learn](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging#per-request-token-usage-in-diagnostic-logs)).
 
   A setting that sends the category group **allLogs** or **audit** includes both. *Observed, not
   documented (2026-12-03): Learn's category tables don't list the groups, but the diagnostic
@@ -536,7 +722,12 @@ the links, so it can't be imported as it is.
 | Symptom | Fix |
 |---|---|
 | The form's **Foundry resources** list is empty | Switch the portal to the directory that holds your Foundry resources, and check that you can read them. If you selected **No, I don't trust the authors**, open the button again and select **Yes**. |
-| Deployment fails with *AuthorizationFailed*, for example on `Microsoft.Authorization/roleAssignments/write` | You're missing a role from [To deploy](#to-deploy) on that scope. Get it, then deploy again with the same values: what was created is kept. |
+| The form's **Existing Automation account** list is empty, or misses an account | It lists only accounts you can read that have a system-assigned managed identity and public network access, outside Brazil Southeast: the copy runs as that identity, in a cloud job ([prerequisites](#1-check-the-prerequisites)). It also leaves out accounts that already run the billing audit of another resource group: one account runs one audit ([why](#3-choose-new-or-existing-resources)). If that audit was removed but its runbook wasn't, delete the runbook and schedules from the account ([Remove everything](#remove-everything), step 3). Turn on the account's system-assigned identity under **Account Settings** > **Identity**, or create a new account. |
+| **Access check** warns that none of your roles gives full write access, or that you can't assign roles | Get the roles in [To deploy](#to-deploy), or activate them in Privileged Identity Management, then open the form again. The check reads your roles' actions: with custom roles it can warn although the deployment would succeed, so [check them yourself](#how-to-check). |
+| **Access check** stays on *Checking your roles* | The form couldn't read your permissions. [Check them](#how-to-check) in the portal or Cloud Shell; the deployment doesn't depend on the check. |
+| An empty resource group is left after you leave the form | With **Create new** on the form, the portal creates the resource group when it validates the template at **Review + create**, even if you don't select **Create** (*observed 2026-12-05*). Delete the group if you don't deploy. |
+| Deployment fails with *AuthorizationFailed*, for example on `Microsoft.Authorization/roleAssignments/write` | You're missing a role from [To deploy](#to-deploy) on that scope: a subscription, or the resource group of an existing workspace or Automation account. Get it, then deploy again with the same values: what was created is kept. |
+| Deployment fails creating the runtime environment `PowerShell-76-billing-audit` in an existing Automation account | Runtime environments aren't available in Brazil Southeast ([Learn](https://learn.microsoft.com/azure/automation/manage-runtime-environment#prerequisites)): choose another account. Otherwise open the account's **Runtime Environments**; if the portal offers **Try Runtime environment experience**, select it ([Learn](https://learn.microsoft.com/azure/automation/manage-runtime-environment#runtime-environment-experience)), then deploy again. *Not tested: the accounts in our tests already had runtime environments.* |
 | Deployment fails with *Account already exists in another resourcegroup in a subscription* | Automation account names are unique in a subscription. Keep the default name, which adds a suffix from the resource group, or choose another. |
 | Deployment fails with *RoleAssignmentExists* | The identity already has that role on that scope, given another way. Remove the other assignment, then deploy again. |
 | The job's output warns *Skipped 1 subscription(s) where the identity can't read cost*, and **Data checks** says *No billed data copied for this subscription* | The copy identity can't read that subscription's cost yet: Cost Management Reader can take up to 30 minutes to apply, so wait for the next copy or start one. If it persists on an Enterprise Agreement subscription, ask your enterprise administrator whether account owners can view charges ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal)). |
@@ -545,7 +736,7 @@ the links, so it can't be imported as it is.
 | The job warns *Cost Management returned HTTP 429* | Throttling. The script waits and retries, up to 8 attempts. No action needed. |
 | The job fails with *An existing connection was forcibly closed by the remote host*, or another network error | The network failed three times in a row. Nothing is counted twice, but until a copy completes, the request-level tabs can show only part of the days it reached. Start the job again. |
 | The job completed but the tables are empty | The first rows in a new table took about 20 minutes to appear in our tests. Wait, then query again. |
-| **Anthropic list rates** reads **Not read yet** | The copy hasn't run since the deployment: wait for the first copy, or [copy now](#check-that-it-works). |
+| **Anthropic list rates** reads **Not read yet** | The copy hasn't run since the deployment: wait for the first copy, or [copy now](#5-check-that-it-works). |
 | **Anthropic list rates** reads **Failed** | The last read of Anthropic's pricing page failed; **Data checks** gives the reason. The audit keeps the rates read before. Check that the Automation account can reach `platform.claude.com`. If the page changed shape, the read fails on purpose rather than guess: report it. |
 | Days read **Rate changed** | Expected: a list rate changed between two daily reads, so those days could be billed at either rate and aren't compared ([why](claude-ccu-audit.md#anthropics-list-rates)). |
 | The workbook shows 0 or nothing everywhere | If **Audit summary** says *No logged or billed tokens in this window*, the window holds no usage for the selected resources: choose a longer or earlier one. Otherwise open **Data checks** and follow the **Check** column. |
@@ -567,17 +758,35 @@ The deploy script's own messages are in its help:
    as *Identity not found*
    ([Learn](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations#maintenance)).
    Its object ID is the deployment output `copyIdentityPrincipalId`. In each subscription it has
-   roles in, list them, then remove each one by its `id`:
+   roles in, list the audit's three roles, check the list, then remove them:
 
    ```powershell
-   az role assignment list --subscription <subscription-id> --all --fill-principal-name false `
-       --query "[?principalId=='<copy-identity-object-id>'].{role: roleDefinitionName, scope: scope, id: id}" -o table
-   az role assignment delete --subscription <subscription-id> --ids <id-1> <id-2>
+   $principal = '<copy-identity-object-id>'
+   $audit = "[?principalId=='$principal' && contains(['Monitoring Metrics Publisher', 'Cost Management Reader', 'Monitoring Reader'], roleDefinitionName)]"
+   az role assignment list --subscription <subscription-id> --all --fill-principal-name false --query "$audit.{role: roleDefinitionName, scope: scope}" -o table
+   az role assignment delete --subscription <subscription-id> --ids (az role assignment list --subscription <subscription-id> --all --fill-principal-name false --query "$audit.id" -o tsv)
    ```
 
-2. **Delete the resource group** you deployed to, if it holds only the audit. That removes the
-   Automation account and its schedules, the rule, the workbook, the dashboards, and a new workspace.
-3. **With an existing workspace,** delete the six `Foundry*_CL` tables from it
+   With an existing Automation account, its identity can hold other roles too, which these commands
+   leave alone. If it held one of these three roles before the audit, on a scope the audit doesn't
+   use, delete only the audit's: Monitoring Metrics Publisher on the rule, Cost Management Reader on
+   the subscriptions and Monitoring Reader on the Foundry resources.
+2. **Delete the resource group** you deployed to, if it holds only the audit. That removes the rule,
+   the workbook, the dashboards, and a new workspace and Automation account.
+3. **With an existing Automation account,** delete the audit's runbook, schedules and runtime
+   environment from it. Deleting the runbook also removes its links to the schedules. Use the
+   output `automationAccountResourceId`:
+
+   ```powershell
+   $aa = '<automation-account-resource-id>'
+   az rest --method delete --url "https://management.azure.com$aa/runbooks/Copy-FoundryBilledUsage?api-version=2024-10-23"
+   foreach ($s in (az rest --method get --url "https://management.azure.com$aa/schedules?api-version=2024-10-23" --query "value[?starts_with(name, 'foundry-billing-audit-')].name" -o tsv)) {
+       az rest --method delete --url "https://management.azure.com$aa/schedules/$($s)?api-version=2024-10-23"
+   }
+   az rest --method delete --url "https://management.azure.com$aa/runtimeEnvironments/PowerShell-76-billing-audit?api-version=2024-10-23"
+   ```
+
+4. **With an existing workspace,** delete the six `Foundry*_CL` tables from it
    ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/create-custom-table#delete-a-table)):
 
    ```powershell
@@ -586,8 +795,8 @@ The deploy script's own messages are in its help:
    }
    ```
 
-4. **Stop your gateway's uploads,** if you set them up.
-5. **Delete the diagnostic settings** you added to the Foundry resources, if you added them only for
+5. **Stop your gateway's uploads,** if you set them up.
+6. **Delete the diagnostic settings** you added to the Foundry resources, if you added them only for
    the audit
    ([Learn](https://learn.microsoft.com/cli/azure/monitor/diagnostic-settings#az-monitor-diagnostic-settings-delete)):
 
@@ -601,10 +810,22 @@ The deploy script's own messages are in its help:
 - [Use a deployment button to deploy remote templates](https://learn.microsoft.com/azure/azure-resource-manager/templates/deploy-to-azure-button): the button image, the `#create/Microsoft.Template/uri/` link to a raw GitHub URL, and the permissions a deployment needs, `Microsoft.Resources/deployments/*` and write access on what it deploys (checked 2026-12-04)
 - [Deploy a Trusted Launch VM, template](https://learn.microsoft.com/azure/virtual-machines/trusted-launch-portal#deploy-a-trusted-launch-vm): a Deploy to Azure link with `/createUIDefinitionUri/` for a custom form (checked 2026-12-04)
 - [CreateUiDefinition functions](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/create-uidefinition-functions): the functions a form can use; `trim` isn't one, and the CI checks the form against the list (checked 2026-12-04)
-- [ArmApiControl](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-solutions-armapicontrol), [DropDown](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-common-dropdown), [ResourceSelector](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-solutions-resourceselector) and [TagsByResource](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-common-tagsbyresource): the form's controls (checked 2026-12-04)
+- [ArmApiControl](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-solutions-armapicontrol), [DropDown](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-common-dropdown), [Section](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-common-section), [InfoBox](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-common-infobox) and [TagsByResource](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/microsoft-common-tagsbyresource): the form's controls; an InfoBox's icon is `None`, `Info`, `Warning` or `Error`, and an element in a section is read as `steps('step').section.element` (checked 2026-12-05)
+- [Test your portal interface](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/test-createuidefinition#use-sandbox): the Create UI Definition Sandbox, where we tested the form's access check and lists (checked 2026-12-05)
 - [Test cases for createUiDefinition.json](https://learn.microsoft.com/azure/azure-resource-manager/templates/createuidefinition-test-cases#include-control-outputs-in-template-parameters): the form's outputs must be template parameters, and parameters without a default must be outputs; the CI checks both (checked 2026-12-04)
 - [Automation runbooks template reference](https://learn.microsoft.com/azure/templates/microsoft.automation/2024-10-23/automationaccounts/runbooks): `publishContentLink` and `runtimeEnvironment` (checked 2026-12-04)
 - [Steps to assign an Azure role, prerequisites](https://learn.microsoft.com/azure/role-based-access-control/role-assignments-steps#step-4-check-your-prerequisites): giving a role needs `Microsoft.Authorization/roleAssignments/write` at its scope, as Role Based Access Control Administrator has (checked 2026-12-04)
+- [Check access to a resource](https://learn.microsoft.com/azure/role-based-access-control/check-access#step-2-check-your-access): **View my access** "lists your access at this scope and inherited to this scope" (checked 2026-12-05)
+- [Permissions, List For Resource Group](https://learn.microsoft.com/rest/api/authorization/permissions/list-for-resource-group?view=rest-authorization-2022-04-01#permission): each permission has `actions`, `notActions`, `dataActions` and `notDataActions`, and nothing for conditions. The reference lists the resource and resource-group scopes; the subscription scope that the form and the Cloud Shell check call isn't listed, and returned the same fields in both test tenants (checked 2026-12-05)
+- [Privileged Identity Management integration](https://learn.microsoft.com/azure/role-based-access-control/pim-integration#pim-functionality) and [Activate Azure resource roles](https://learn.microsoft.com/entra/id-governance/privileged-identity-management/pim-resource-roles-activate-your-roles#activate-a-role-in-the-microsoft-entra-admin-center): an eligible role must be activated before use (checked 2026-12-05)
+- [Delegate role assignment management with conditions](https://learn.microsoft.com/azure/role-based-access-control/delegate-role-assignments-overview#ways-to-constrain-role-assignments): Role Based Access Control Administrator can be constrained to assigning only some roles (checked 2026-12-05)
+- [Azure RBAC best practices](https://learn.microsoft.com/azure/role-based-access-control/best-practices#assign-roles-to-groups-not-users): assign roles to groups, not users (checked 2026-12-05)
+- Built-in roles: [Contributor, User Access Administrator and Role Based Access Control Administrator](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged), [Automation Contributor and Automation Operator](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/management-and-governance), and [Log Analytics Contributor, Workbook Contributor and Workbook Reader](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/monitor): their actions, as this guide's role tables use them (checked 2026-12-05)
+- [Roles in Automation accounts](https://learn.microsoft.com/azure/automation/automation-role-based-access-control#roles-in-automation-accounts): Automation Operator can view runbooks and create and manage jobs (checked 2026-12-05)
+- [Azure Automation and Private Link](https://learn.microsoft.com/azure/automation/how-to/private-link-security#hybrid-runbook-worker-scenario): with public network access off, an account "only supports running jobs on the Hybrid Runbook Worker ... and does not support cloud jobs" (checked 2026-12-05)
+- [Manage runtime environments](https://learn.microsoft.com/azure/automation/manage-runtime-environment#prerequisites): runtime environments are in "all public regions except Brazil Southeast and Gov clouds", and are created through ARM and REST (checked 2026-12-05)
+- [Logs Ingestion API, endpoint](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview#endpoint): "You only need a DCE when you're connecting to a Log Analytics workspace using private link" (*Live*, page dated 2026-11-03)
+- [Enable diagnostic logging for Microsoft Foundry](https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging): its steps select Audit Logs, Request and Response Logs, Azure OpenAI Request Usage and AllMetrics; data can take "up to two hours"; the fields of `AzureOpenAIRequestUsage`, token counts as JSON arrays, `cacheWriteTokens` the 30-minute and `cacheWriteTokens12h` the 12-hour cache write; and `promptTokens` and `completionTokens` in `RequestResponse` (*Live*, page dated 2026-12-03)
 - [Register a resource provider](https://learn.microsoft.com/azure/azure-resource-manager/management/resource-providers-and-types#register-resource-provider): the `/register/action` permission "is included in the Contributor and Owner roles" (checked 2026-12-04)
 - [Understand and work with scopes, Azure RBAC scopes](https://learn.microsoft.com/azure/cost-management-billing/costs/understand-work-scopes#azure-rbac-scopes): Owner, Contributor, Reader, Cost Management Reader and Cost Management Contributor can all read cost data; Cost Management Reader is view-only (checked 2026-12-04)
 - [Assign access to Cost Management data](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal): on an Enterprise Agreement, viewing costs needs the enterprise administrator's view-charges settings (*Live*)
@@ -643,6 +864,57 @@ The deploy script's own messages are in its help:
     each deployment, both its hour and its date; an earlier note here said it didn't.
   - A form function the portal doesn't know left the form's first tab blank and the final
     validation spinning, with the error only in the browser's console.
+- *Observed, not documented (2026-12-05), and built into the form:* an InfoBox's text follows its
+  expression as the form changes, but its icon is set once, when the form loads; and a hidden
+  InfoBox still takes space on the tab, while a hidden section doesn't. So each result of the access
+  check, and each choice of workspace and Automation account, is a section of its own.
+- *Live test*, 2026-12-05, of the form's access check and of existing resources, in both test
+  tenants:
+  - **Access check,** in the Create UI Definition Sandbox with fixed permissions: Owner,
+    Contributor plus Role Based Access Control Administrator, and Contributor plus User Access
+    Administrator passed; Contributor alone got *you can create resources ... but none of your roles
+    lets you assign roles*; Reader, Role Based Access Control Administrator alone, and no roles got
+    *none of your roles ... gives full write access*. With the real permissions of an Owner, it
+    passed. The other-subscriptions warning showed only for a resource in another subscription,
+    whatever the case of the ID. Neither list of existing resources preselected anything.
+  - **Existing workspace and Automation account, through the portal:** in a non-production tenant,
+    an existing resource group in East US 2, the three Foundry resources, and a workspace and an
+    Automation account in another resource group in West US 2. The account already had its own
+    `PowerShell-76` runtime environment, a runbook and a schedule. The form's list offered it, and
+    not two accounts made to fail the filter, one without a managed identity and one with public
+    network access off. The deployment took 56 seconds. The account's identity, tags, SKU and
+    network settings, its eight runtime environments, its runbook and its schedule were unchanged;
+    the deployment added `PowerShell-76-billing-audit`, the runbook, the two schedules and their
+    links. The account's identity got exactly 5 roles; the tables went in the existing workspace,
+    the rule and the workbook in its region, and no Automation account in the deployment's resource
+    group. Deploying again with the same values took 68 seconds and changed nothing but adding a
+    first-copy schedule.
+  - **New workspace and Automation account, from the command line:** in a new resource group of a
+    test subscription with 11 Foundry resources, 131 seconds; a new account with
+    `PowerShell-76-billing-audit`, the runbook and both schedules, and exactly 13 roles.
+  - **One audit per Automation account, in the portal:** after the runbook recorded its audit's
+    resource group, the form offered that account, marked *runs this audit*, only when deploying
+    to that resource group; it didn't offer the account of an audit deployed earlier with the
+    deploy script. For a new resource group it offered no account, and a new workspace with a new
+    Automation account reached **Review + create** with **Create** enabled.
+  - **Upgrading:** an audit deployed with the template's previous version, from `main`, deployed
+    again with this one in 101 seconds. Its runbook moved to `PowerShell-76-billing-audit`, with
+    `PowerShell-76` left unused; the daily job schedule kept its parameters, and the copy identity
+    kept exactly 13 roles.
+  - **Cloud Shell check:** the script in [How to check](#how-to-check) returned **True** for all
+    three columns on both test subscriptions, and, given fixed permissions, **AssignRoles** false
+    for Contributor alone and **Deploy** false for Reader and for Role Based Access Control
+    Administrator alone.
+  - **Scheduled copies:** an hour after each deployment, the one-time copies ran in the cloud as the
+    accounts' managed identities, on `PowerShell-76-billing-audit`, with `-SubscriptionId *` and
+    their own rules. In the existing Automation account, the copy took 288 seconds and sent 164
+    billed, 134 Claude billed, 1,102 token-metric, 29 deployment and 27 rate rows; in the new
+    account, 53 seconds and 551, 34, 1,473, 32 and 27 rows. Every row the copies sent reached its
+    table. In the existing workspace, the workbook's Claude (CCU) status then read **Token metrics
+    copied: Complete** and **Anthropic list rates: Live**; **Claude's bill copied** read 33 of 89
+    days for a 90-day period, as expected of a new audit, whose first copy reads the bill from the
+    first day of last month. Starting the runbook with **From** `2026-09-06`, entered as text,
+    copied the bill from that day, 1,054 billed and 90 Claude billed rows, in 50 seconds.
 - *Live test*, 2026-12-04, of the Deploy to Azure template, in a new resource group of a test
   subscription with 11 Foundry resources in four regions, deployed from the template's GitHub URL
   with the Azure CLI:

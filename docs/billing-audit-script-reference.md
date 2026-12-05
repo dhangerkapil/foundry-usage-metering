@@ -28,9 +28,14 @@ It deploys to a resource group:
   [tables](#the-audit-tables); the data collection rule; and, unless `views` is `Grafana`, the
   workbook, with its subscriptions, workspaces and Foundry resources filled in.
 - **An Automation account** with a system-assigned managed identity and local authentication
-  turned off. It holds a `PowerShell-76` runtime environment (PowerShell 7.6, no packages), the
-  `Copy-FoundryBilledUsage` runbook, and two schedules with the same parameters: every day at
-  `copyHourUtc`, and once an hour after each deployment.
+  turned off, or the existing account in `existingAutomationAccountResourceId`, in any resource
+  group or subscription of the tenant. Either way,
+  [modules/automation-copy.bicep](../billing-audit/modules/automation-copy.bicep), a deployment in
+  the account's resource group, adds a `PowerShell-76-billing-audit` runtime environment
+  (PowerShell 7.6, no packages), the `Copy-FoundryBilledUsage` runbook, and two schedules with the
+  same parameters: every day at `copyHourUtc`, and once an hour after each deployment. The runtime
+  environment has its own name, so an existing account's environments, and the runbooks that use
+  them, stay as they are; nothing else on an existing account changes.
 - **Unless `views` is `Workbook`, the two dashboards,** with
   [grafana-dashboard.bicep](#grafana-dashboardbicep), their placeholders filled in.
 - **The copy identity's roles:** Monitoring Metrics Publisher on the rule; Cost Management Reader
@@ -38,19 +43,20 @@ It deploys to a resource group:
   through [modules/subscription-role.bicep](../billing-audit/modules/subscription-role.bicep), a
   deployment at each subscription; and Monitoring Reader on each Foundry resource, through
   [modules/foundry-role.bicep](../billing-audit/modules/foundry-role.bicep), a deployment in each
-  resource's group. Who can deploy it: [Roles you need](billing-audit-implementation-guide.md#roles-you-need).
+  resource's group. Who can deploy it: [Check your roles](billing-audit-implementation-guide.md#2-check-your-roles).
 
 | Parameter | On the form | Default | Description |
 |---|---|---|---|
-| `location` | Basics > **Region** | The resource group's region | Region of the Automation account and the dashboards. The rule and the workbook go in the audit workspace's region. |
+| `location` | Basics > **Region** | The resource group's region | Region of a new Automation account, a new workspace and the dashboards. The rule and the workbook go in the audit workspace's region. |
 | `views` | Basics > **Views** | `Both` | `Both`, `Workbook` or `Grafana`. Each deploys the tables and the daily copy. |
 | `foundryResourceIds` | **Foundry resources** | Required | Resource IDs of the Foundry resources to audit (kinds `AIServices` and `OpenAI`), in any subscription of the tenant. At least one. |
 | `logsWorkspaceResourceIds` | **Foundry logs** | `[]` | Workspaces that receive the Foundry resources' diagnostic logs, which only the request-level audit reads. Empty: the audit workspace, until you choose others in the workbook or deploy again. |
 | `workspaceName` | **Audit workspace** | `law-foundry-billing-audit` | Workspace to create in the resource group. Ignored with `existingWorkspaceResourceId`. |
-| `existingWorkspaceResourceId` | **Audit workspace** | Empty | An existing workspace in any resource group or subscription, for the tables. Its settings aren't changed. The rule and the workbook go in its region. |
+| `existingWorkspaceResourceId` | **Audit workspace** | Empty | An existing workspace in any resource group or subscription, for the tables. Its settings aren't changed. The rule and the workbook go in its region. The form chooses an existing workspace by default. |
+| `existingAutomationAccountResourceId` | **Daily copy** | Empty | An existing Automation account in any resource group or subscription, to run the daily copy instead of a new one. It needs a system-assigned managed identity, which gets the copy's roles, and public network access, which cloud jobs need. Use an account for one audit only: the copy reads everything the identity can see. The runbook's description ends with `Audit resource group: <id>`, and the form leaves out accounts whose runbook names another resource group. Empty: a new account. |
 | `copyHourUtc` | **Daily copy** | `6` | UTC hour of the daily copy, 0 to 23. Each deployment sets the daily schedule to this hour, starting the next day. |
 | `otherUploaderObjectIds` | **Daily copy** | `[]` | Object IDs of service principals that also upload rows, such as your gateway's managed identity. Each gets Monitoring Metrics Publisher on the rule. |
-| `automationAccountName` | | `aa-foundry-billing-audit-` and a suffix from the resource group's ID | Automation account names are unique in a subscription, not only a resource group. |
+| `automationAccountName` | | `aa-foundry-billing-audit-` and a suffix from the resource group's ID | Name of a new Automation account. Automation account names are unique in a subscription, not only a resource group. Ignored with `existingAutomationAccountResourceId`. |
 | `dataCollectionRuleName` | | `dcr-foundry-billing-audit` | Keep it when you deploy again: the daily copy keeps the rule it was created with. |
 | `workbookDisplayName` | | `Foundry billing audit` | Name of the workbook |
 | `auditDashboardName` | | `foundry-billing-audit` | Name of the request-level dashboard |
@@ -72,13 +78,24 @@ one more first copy an hour later. In our tests, Azure Automation kept a job sch
 parameters when a later deployment sent others, and reported success
 ([observed](billing-audit-implementation-guide.md#sources)). So the job parameters never change:
 `-SubscriptionId *`, the rule's immutable ID and its endpoint. What the copy reads follows the
-identity's roles.
+identity's roles. An audit deployed with an earlier version of this template ran its runbook on a
+runtime environment named `PowerShell-76`: deploying again moves the runbook to
+`PowerShell-76-billing-audit` and leaves `PowerShell-76` unused in the account, where you can
+delete it.
 
-**The form** has these tabs: **Basics** (with **Views**), **Foundry resources**, **Audit
-workspace**, **Foundry logs**, **Daily copy** and **Tags**. Its lists come from Azure Resource
-Graph, as the signed-in user. The repository's CI fails if a form output isn't a template
-parameter, a required parameter isn't a form output, or the form uses a function its language
-doesn't have ([Learn](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/create-uidefinition-functions)).
+**The form** has these tabs: **Basics** (with an access check and **Views**), **Foundry
+resources**, **Audit workspace**, **Foundry logs**, **Daily copy** and **Tags**. Its lists of Foundry
+resources, workspaces and Automation accounts come from Azure Resource Graph, as the signed-in user;
+the Automation account list leaves out accounts without a system-assigned managed identity, with
+public network access off, or in Brazil Southeast. The access check reads the signed-in user's
+permissions on the Basics subscription from
+`/subscriptions/<id>/providers/Microsoft.Authorization/permissions`, and passes when one
+permission entry has `*` and one allows role assignments without excluding them; it can't see
+conditions or deny assignments
+([how to check by hand](billing-audit-implementation-guide.md#how-to-check)). The repository's CI
+fails if a form output isn't a template parameter, a required parameter isn't a form output, or the
+form uses a function its language doesn't have
+([Learn](https://learn.microsoft.com/azure/azure-resource-manager/managed-applications/create-uidefinition-functions)).
 
 ## Build-AzureDeploy.ps1
 

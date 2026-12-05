@@ -75,7 +75,7 @@ one row per resource, and the **Check** column must say **OK**.
 | Check says | What it means | What to do |
 |---|---|---|
 | **OK** | Billed data is copied for every day of the window, and the resource has Foundry logs. It doesn't need a log on every day, and request-log requests can be management or list calls without tokens | Compare **Days with logs** with **Days in window**, and read **Last log**, for gaps in the logs |
-| *No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.* | No copy has run for the subscription, or the copy identity can't read its cost | Wait for the daily copy, or [copy now](billing-audit-implementation-guide.md#check-that-it-works). For a subscription added later, deploy again with its Foundry resources selected, so the copy identity gets its role ([Copy every day](billing-audit-implementation-guide.md#copy-every-day)) |
+| *No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.* | No copy has run for the subscription, or the copy identity can't read its cost | Wait for the daily copy, or [copy now](billing-audit-implementation-guide.md#5-check-that-it-works). For a subscription added later, deploy again with its Foundry resources selected, so the copy identity gets its role ([Copy every day](billing-audit-implementation-guide.md#copy-every-day)) |
 | *Billed data copied for N of M days. Run the copy for the missing days.* | Some days in the window were never copied | Run the copy with `-From` and `-To` covering the missing days |
 | *Billed but no Foundry logs: check the diagnostic setting and the Foundry logs workspaces.* | Usage was billed, but none of the selected logs workspaces has its logs | Check the diagnostic setting, and add its workspace to **Foundry logs workspaces** |
 | *No logs and no billed cost in the window.* | The resource wasn't used | Clear it from **Foundry resources**, or ignore it |
@@ -400,7 +400,7 @@ them. Workspace access alone leaves that list empty, because Azure Resource Grap
 resources the viewer can read
 ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)),
 and **Foundry resources in scope** then says *No Foundry resources listed in this scope*. See the
-[roles](billing-audit-implementation-guide.md#roles-you-need).
+[roles](billing-audit-implementation-guide.md#to-read-the-audit).
 
 **The Claude (CCU) dashboard.** Open it from the links bar, or from **Azure Monitor** >
 **Dashboards with Grafana** > **claude-ccu-billing-audit** > **Open Dashboard with Grafana**. It

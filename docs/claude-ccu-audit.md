@@ -411,7 +411,7 @@ differ in how you open, scope and navigate them:
 
 | Who | Role | Scope | Why |
 |---|---|---|---|
-| Copy identity (the Automation account's managed identity) | Cost Management Reader | Each subscription with a selected Foundry resource, and the audit subscription | Read billed CCU |
+| Copy identity (the managed identity of the Automation account, new or existing) | Cost Management Reader | Each subscription with a selected Foundry resource, and the audit subscription | Read billed CCU |
 | | Monitoring Reader | Each Foundry resource | Read token metrics and deployments |
 | | Monitoring Metrics Publisher | The data collection rule | Write rows, the list rates included. Reading Anthropic's page needs no role, only outbound HTTPS to `platform.claude.com` |
 | Workbook viewer | Workbook Reader (or Reader); Log Analytics Reader; Reader, or other read access | Workbook; audit workspace; the Foundry resources or a scope above them | Open the workbook and run the tab's queries. The workbook's **Foundry resources** list comes from Azure Resource Graph, which returns only resources the viewer can read ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
