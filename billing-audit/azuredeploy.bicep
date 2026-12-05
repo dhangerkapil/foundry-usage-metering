@@ -38,7 +38,7 @@ param workspaceName string = 'law-foundry-billing-audit'
 @description('Resource ID of an existing workspace for the audit tables, in any resource group or subscription. Its settings aren\'t changed.')
 param existingWorkspaceResourceId string = ''
 
-@description('UTC hour of the daily copy. It applies when the schedule is created; to change it later, change the schedule in the Automation account.')
+@description('UTC hour of the daily copy. Each deployment sets the daily schedule to this hour, starting the next day.')
 @minValue(0)
 @maxValue(23)
 param copyHourUtc int = 6
@@ -296,8 +296,9 @@ resource runbook 'Microsoft.Automation/automationAccounts/runbooks@2024-10-23' =
   }
 }
 
-// Automation keeps a schedule's start time and a job schedule's parameters as first created, so these parameters stay the
-// same from one deployment to the next: what the copy reads follows the identity's roles.
+// Automation keeps a job schedule's parameters as first created, even when a deployment sends others, so these
+// parameters stay the same from one deployment to the next: what the copy reads follows the identity's roles. A
+// schedule's start time does follow each deployment.
 var jobParameters = {
   SubscriptionId: '*'
   DataCollectionRuleImmutableId: audit.outputs.dataCollectionRuleImmutableId

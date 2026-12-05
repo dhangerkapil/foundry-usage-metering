@@ -216,8 +216,10 @@ The workbook uses the newest copy of each day and ignores earlier ones, so a lat
 by the next run. Each copy also writes one `(copy coverage)` row per day, so a day with no usage
 still counts as copied.
 
-**To change the hour,** open the Automation account > **Shared Resources** > **Schedules** >
-**foundry-billing-audit-daily**. Deploying again keeps the hour the schedule was created with.
+**To change the hour,** deploy again with the new hour on the form's **Daily copy** tab. Each
+deployment sets the daily schedule to its hour, starting the next day, and runs one copy an hour
+after it, so no day is missed. A change you make to the schedule in the Automation account lasts
+until the next deployment.
 
 **To audit more Foundry resources or subscriptions, or to update the audit to a new version,** deploy
 again into the same resource group, with the new selection. It brings the tables, the workbook, the
@@ -635,9 +637,10 @@ The deploy script's own messages are in its help:
   - Deploying a runbook again with the same `publishContentLink` URI keeps the content it has;
     a changed URI downloads it again. A wrong `contentHash` was accepted. So each deployment adds
     its own query string to the URI, and the template sets no hash.
-  - Deploying a schedule again keeps its first start time, and a job schedule keeps its first
-    parameters, while both deployments report success. So the job schedule's parameters never
-    change (`-SubscriptionId *` and the rule), and the roles decide what's copied.
+  - Deploying a job schedule again keeps its first parameters, while the deployment reports
+    success. So the job schedule's parameters never change (`-SubscriptionId *` and the rule), and
+    the roles decide what's copied. *Rechecked 2026-12-05:* a schedule's start time does follow
+    each deployment, both its hour and its date; an earlier note here said it didn't.
   - A form function the portal doesn't know left the form's first tab blank and the final
     validation spinning, with the error only in the browser's console.
 - *Live test*, 2026-12-04, of the Deploy to Azure template, in a new resource group of a test
@@ -655,7 +658,10 @@ The deploy script's own messages are in its help:
     received all 2,099 and dropped none; they were in the tables about 20 minutes later. The
     workbook's Claude (CCU) tab then read **Anthropic list rates: Live**.
   - **Deploying again** with the same values took 100 seconds and changed nothing but adding a
-    first-copy schedule: the daily schedule, its parameters and the roles stayed.
+    first-copy schedule: the daily schedule, its parameters and the roles stayed. On the next day
+    (2026-12-05), deploying again from the final version took 129 seconds: the roles stayed at 13,
+    the job parameters stayed, the daily schedule moved to start the following day at 06:00, and
+    the runbook became that version's copy script.
   - **Scheduled copies** (2026-12-05): both one-time first copies, one per deployment, ran on
     schedule as the managed identity with `-SubscriptionId *` and the rule, in about a minute each,
     and wrote all five tables, 27 rate rows included.

@@ -48,10 +48,10 @@ It deploys to a resource group:
 | `logsWorkspaceResourceIds` | **Foundry logs** | `[]` | Workspaces that receive the Foundry resources' diagnostic logs, which only the request-level audit reads. Empty: the audit workspace, until you choose others in the workbook or deploy again. |
 | `workspaceName` | **Audit workspace** | `law-foundry-billing-audit` | Workspace to create in the resource group. Ignored with `existingWorkspaceResourceId`. |
 | `existingWorkspaceResourceId` | **Audit workspace** | Empty | An existing workspace in any resource group or subscription, for the tables. Its settings aren't changed. The rule and the workbook go in its region. |
-| `copyHourUtc` | **Daily copy** | `6` | UTC hour of the daily copy, 0 to 23. It applies when the schedule is created; deploying again keeps the first hour. |
+| `copyHourUtc` | **Daily copy** | `6` | UTC hour of the daily copy, 0 to 23. Each deployment sets the daily schedule to this hour, starting the next day. |
 | `otherUploaderObjectIds` | **Daily copy** | `[]` | Object IDs of service principals that also upload rows, such as your gateway's managed identity. Each gets Monitoring Metrics Publisher on the rule. |
 | `automationAccountName` | | `aa-foundry-billing-audit-` and a suffix from the resource group's ID | Automation account names are unique in a subscription, not only a resource group. |
-| `dataCollectionRuleName` | | `dcr-foundry-billing-audit` | Keep it when you deploy again: the schedules keep the rule they were created with. |
+| `dataCollectionRuleName` | | `dcr-foundry-billing-audit` | Keep it when you deploy again: the daily copy keeps the rule it was created with. |
 | `workbookDisplayName` | | `Foundry billing audit` | Name of the workbook |
 | `auditDashboardName` | | `foundry-billing-audit` | Name of the request-level dashboard |
 | `claudeDashboardName` | | `claude-ccu-billing-audit` | Name of the Claude (CCU) dashboard |
@@ -67,11 +67,12 @@ the copy identity's object ID; `firstCopyUtc`; and `dataCollectionRuleImmutableI
 
 **Deploying again** into the same resource group updates everything to the template's version:
 the tables, the rule, the workbook, the dashboards and the runbook. It adds roles for newly
-selected Foundry resources and one more first copy. In our tests, Azure Automation kept a
-schedule's first start time and a job schedule's first parameters when a later deployment sent
-others ([observed](billing-audit-implementation-guide.md#sources)). So the job parameters never
-change: `-SubscriptionId *`, the rule's immutable ID and its endpoint. What the copy reads follows
-the identity's roles.
+selected Foundry resources, sets the daily schedule to `copyHourUtc` from the next day, and runs
+one more first copy an hour later. In our tests, Azure Automation kept a job schedule's first
+parameters when a later deployment sent others, and reported success
+([observed](billing-audit-implementation-guide.md#sources)). So the job parameters never change:
+`-SubscriptionId *`, the rule's immutable ID and its endpoint. What the copy reads follows the
+identity's roles.
 
 **The form** has these tabs: **Basics** (with **Views**), **Foundry resources**, **Audit
 workspace**, **Foundry logs**, **Daily copy** and **Tags**. Its lists come from Azure Resource
