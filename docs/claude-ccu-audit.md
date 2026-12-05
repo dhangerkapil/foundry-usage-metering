@@ -39,14 +39,15 @@ the same tokens would cost at list and compares:
 |---|---|
 | **Tokens** per day, deployment and token type | Azure Monitor's Foundry token metrics (`InputTokens`, `OutputTokens`, `cacheReadInputTokens`, `ephemeral5mInputTokens`, `ephemeral1hInputTokens`) ([metrics reference](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-metrics)) |
 | **Deployment type** (Global Standard or US Data Zone Standard) and model | Azure Resource Manager, read from each Foundry resource's deployments |
-| **List rates** per million tokens | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), kept in the audit as a small KQL table you maintain |
+| **List rates** per million tokens | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), read every day by the copy, with a built-in table as the fallback ([how](#anthropics-list-rates)) |
 | **Billed CCU** per day, deployment, model and usage type | Cost Management Query API ([Query - Usage](https://learn.microsoft.com/rest/api/cost-management/query/usage)), using the `deployment`, `model` and `usage_type` tags on CCU-billed Claude rows |
 | **Contracted discount** and **tolerance** | You enter them in the workbook or the dashboard |
 
 **No Foundry diagnostic setting is needed.** Nothing in this audit reads Foundry's per-request
 logs. Azure Monitor collects the token metrics with no configuration
 ([Learn](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/monitor-models#metrics)),
-and the daily copy writes them, the deployments and the billed CCU to the audit workspace. That's
+and the daily copy writes them, the deployments, the billed CCU and Anthropic's list rates to the
+audit workspace. That's
 by design: Claude's metrics split cache reads and writes, while the request log counts Claude's
 Responses-API calls twice ([design choices](#design-choices-and-what-we-rejected)). The audit of
 the models billed in tokens does need the setting
@@ -64,7 +65,7 @@ For each UTC day, model, token type and deployment:
    - **US Data Zone Standard** deployments of Claude 4.6 and later cost 1.1 × list; earlier models
      always use standard pricing
      ([Data residency pricing](https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing),
-     checked 2026-12-03). The rates table carries each model's multiplier; a model whose multiplier
+     checked 2026-12-03). The rates carry each model's multiplier; a model whose multiplier
      is left empty is checked at both 1.0x and 1.1x.
 2. **Effective discount** = 1 − Σ billed CCU ÷ Σ expected CCU at list, over the days compared.
    Sums, never an average of daily discounts, so a busy day weighs more than a quiet one.
@@ -124,7 +125,8 @@ Three steps decide what counts, and they are separate:
 
 | Status | Meaning | What to do |
 |---|---|---|
-| **No rate** | No list rate for that model, token type or day (strict rate history), or a deployment type other than Global Standard and US Data Zone Standard | Add the model to the rates table, or accept the assumption (below) |
+| **No rate** | No list rate for that model, token type or day (strict rate history), or a deployment type other than Global Standard and US Data Zone Standard | A model new on Anthropic's page is read the next day. Otherwise add it to the built-in **Claude list rates**, or accept the assumption (below) |
+| **Rate changed** | Anthropic's list rate for the model changed between two daily reads, so the day could be billed at either rate ([why](#anthropics-list-rates)) | Nothing: the daily view prices it at both rates, in **Rate basis**, and leaves it out |
 | **No deployment type** | The deployment was deleted before the first copy recorded its type, and the status differs at 1.0x and 1.1x (Claude 4.6 and later; for the period row, on its sums) | Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` in **Deployment types** |
 | **No billed CCU** / **Billed, no tokens** | One side is missing that day, often usage near midnight UTC | Check the adjacent day; persistent cases go to support |
 | **Not comparable** | Usage that isn't tokens (for example web search), or a bill without a deployment tag | Review in *Not comparable with token metrics* |
@@ -138,6 +140,58 @@ and **Compared** and **Not compared (CCU)** show how much was left out. This is 
 compared and no day is excluded. A period with days not yet copied, or with a row that can't be
 compared, can still be assessed on what was compared, while **Completeness** reads *Incomplete*.
 
+## Anthropic's list rates
+
+Anthropic publishes Claude's list rates on its pricing page, in USD per million tokens
+([Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing)). The audit keeps them
+current by itself, so no one has to watch the page:
+
+- **The daily copy reads the page.** Each run reads it once and writes every model's rates to
+  `FoundryClaudeRates_CL`: input, 5-minute and 1-hour cache writes, cache reads, output, and the
+  Data Zone multiplier from the page's data residency rule
+  ([Data residency pricing](https://platform.claude.com/docs/en/about-claude/pricing#data-residency-pricing)).
+  It reads the page as Markdown, at its address with `.md` added
+  (`https://platform.claude.com/docs/en/about-claude/pricing.md`). *Observed, not documented
+  (2026-12-04): Anthropic serves its documentation pages as Markdown at that address.* A model new
+  on the page is priced from the next copy, with no change to the audit.
+- **It refuses to guess.** Every price must read as USD per million tokens, and the page must have
+  the sections and columns the script knows, found by their names, not their positions. If
+  anything doesn't, the run writes a *Failed* check with the reason and no rates, the rest of the
+  copy carries on, and the audit keeps the rates it read before. A wrong rate would show as a false
+  discount or overcharge, so a read it can't check shows as **Failed** instead.
+- **Each day is priced at the rates read around it.** The page shows no effective dates, so the
+  audit dates a change by its reads. The days from the last read that showed the old rate to the
+  first read that showed the new one could be billed at either rate: they read **Rate changed**,
+  and the daily view gives their expected CCU at both rates, low to high, in **Rate basis**, but
+  they aren't compared. With a daily copy, that's two days per change, and only for that model.
+- **The workbook's built-in table is the fallback.** The hidden **Claude list rates** parameter,
+  and the dashboard's hidden `rates` variable, hold the rates read on 2026-12-03. They price the
+  days before the copy's first read and any model the page doesn't list. **Rate source: Built-in
+  table only** uses them for every day.
+- **Days before a model's first rates** use those first rates, and **Rate basis** says *assumed for
+  earlier days*, unless **Rate history** is *Earlier days: No rate*.
+
+Where to see the rates and their reads:
+
+| Where | What it shows |
+|---|---|
+| The **Anthropic list rates** readiness tile | **Live**, with the last read in UTC. **Failed**, with when the last read failed, and whether the rates read before or the built-in table are used. **Stale** after more than 2 days without a read: check that the daily copy runs. **Not read yet** until the first copy. **Built-in table** with **Rate source: Built-in table only**. Its note counts the days around a rate change that aren't compared. |
+| **Anthropic's list rates used (select to expand)**; on the dashboard, **Anthropic list rates used (USD per million tokens)** | Every version of every model's rates: from when, last read, number of reads, source (Anthropic's pricing page or the built-in table), and CCU per million tokens. A prompt-length tier, such as prompts over 100,000 tokens, is shown but not used: the token metrics can't split prompts by length. |
+| **Data checks for the Claude (CCU) tab**, source **Rates** | The last read of the page, the models with no rate, and the days around a rate change |
+| **Rate basis** in the daily table | The rates that priced the day; for a **Rate changed** day, both |
+
+**To check a read yourself,** run this in the audit workspace. The `(rates check)` row of each run
+says **OK** or **Failed**, with the reason in `Note`; every row has the page's `Source` and
+`PageSha256`:
+
+```kusto
+FoundryClaudeRates_CL
+| where TimeGenerated > ago(7d)
+| summarize arg_max(TimeGenerated, *) by Model, Tier
+| project TimeGenerated, Model, Tier, InputPerM, CacheWrite5mPerM, CacheWrite1hPerM, CacheReadPerM, OutputPerM, DataZoneMultiplier, Status, Note
+| order by Model asc, Tier asc
+```
+
 ## Data flow
 
 ![Architecture and data flow](images/claude-ccu-architecture.png)
@@ -146,12 +200,13 @@ compared, can still be assessed on what was compared, while **Completeness** rea
    [`Copy-FoundryBilledUsage.ps1`](../billing-audit/Copy-FoundryBilledUsage.ps1), runs as the
    account's **system-assigned managed identity**. It is read-only towards Foundry and Cost
    Management.
-2. It reads the token metrics from Azure Monitor, the deployments from Azure Resource Manager and
-   Claude's billed CCU from the Cost Management Query API.
+2. It reads the token metrics from Azure Monitor, the deployments from Azure Resource Manager,
+   Claude's billed CCU from the Cost Management Query API, and Anthropic's list rates from
+   Anthropic's pricing page.
 3. It writes them through one data collection rule with the Logs Ingestion API
    ([overview](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview)) to
-   three tables in the audit workspace, `FoundryTokenMetrics_CL`, `FoundryDeployments_CL` and
-   `FoundryClaudeBilledUsage_CL`, kept 400 days by default. Azure Monitor keeps platform metrics
+   four tables in the audit workspace, `FoundryTokenMetrics_CL`, `FoundryDeployments_CL`,
+   `FoundryClaudeBilledUsage_CL` and `FoundryClaudeRates_CL`, kept 400 days by default. Azure Monitor keeps platform metrics
    for 93 days ([retention of metrics](https://learn.microsoft.com/azure/azure-monitor/metrics/data-platform-metrics#retention-of-metrics)),
    so the copy is what makes a closed quarter auditable. A first copy reaches back only as far as
    Azure Monitor still keeps token metrics, the last 92 whole UTC days; `-From` and `-To` set the
@@ -174,7 +229,9 @@ Monitor > Workbooks > Foundry billing audit** and select **Claude (CCU)**.
 *The Claude (CCU) tab: its controls, and the readiness and headline tiles. A masked
 real capture from a non-production tenant: billing, token and CCU figures, identifiers and most
 counts are blurred; dates and statuses are real, and so are the UTC day count and the rows not
-compared in the Completeness note.*
+compared in the Completeness note. The captures on this page were taken on 2026-12-03, before the
+list rates were read daily: the tile now named **Anthropic list rates**, which reads **Live**,
+shows there as *List rates read: Assumed*, and the **Rate source** control isn't shown yet.*
 
 **1. Check the scope and the tab's own parameters.** The parameters at the top of the workbook set
 the scope: **Subscriptions** for the lists, **Audit workspace** for the copied tables, and **Foundry
@@ -189,12 +246,14 @@ request-level tabs' **Audit window** (default 30 days) and **Tolerance (%)**:
 | **Tolerance (points)** | 2 | 0.5, 1, 2 or 5 percentage points |
 | **Deployment types** | `none` | Only for deployments deleted before the first copy recorded their type: `deployment=GlobalStandard` or `deployment=DataZoneStandard`, separated by commas |
 | **Rate history** | *Earlier days: use the rates as read* | Or *Earlier days: No rate* |
+| **Rate source** | *Live: read daily from Anthropic* | Or *Built-in table only* ([how](#anthropics-list-rates)) |
 
 **2. Read the six readiness tiles first:** **UTC days**, **Foundry resources**, **Token metrics
-copied**, **Claude's bill copied**, **List rates read** and **Completeness**. The two copy tiles give
-the last copy, in UTC, in their notes. **List rates read** says *Assumed* when earlier days use the
-rates as read. **Completeness** reads *Complete* or *Incomplete*, and its note counts the rows not
-compared and the days excluded.
+copied**, **Claude's bill copied**, **Anthropic list rates** and **Completeness**. The two copy
+tiles give the last copy, in UTC, in their notes. **Anthropic list rates** reads **Live** when the
+daily copy read the page in the last 2 days, and otherwise **Failed**, **Stale**, **Not read yet**
+or **Built-in table** ([what each means](#anthropics-list-rates)). **Completeness** reads
+*Complete* or *Incomplete*, and its note counts the rows not compared and the days excluded.
 
 **3. Read the six headline tiles:** **Billed Claude CCU, all**, **Compared**, **Expected CCU at
 list**, **Effective discount**, **Contracted discount** and **Difference vs list (points)**, which
@@ -240,11 +299,13 @@ non-production tenant.*
   source.
 
 **7. Check the list rates.** The collapsed group **Anthropic's list rates used (select to expand)**
-shows the rates the tab uses, read-only. The parameter that holds them, **Claude list rates**, is
-hidden while you read the workbook: changing a rate means a maintainer selects **Edit**, changes it
-and saves the workbook, which needs write access to it. A rerun of the deploy script replaces the
-workbook with the repository's template
-([implementation guide](billing-audit-implementation-guide.md#step-3-deploy)).
+lists every version of the rates the tab uses, with where and when each was read
+([details](#anthropics-list-rates)). With **Rate source** *Live*, there's nothing to maintain. The
+built-in table, the hidden **Claude list rates** parameter, only matters for days before the first
+read and for models the page doesn't list. Changing it means a maintainer selects **Edit**, changes
+it and saves the workbook, which needs write access. Deploying the audit again replaces the
+workbook with the repository's template, built-in table included
+([implementation guide](billing-audit-implementation-guide.md#copy-every-day)).
 
 ## The dashboard with Grafana
 
@@ -264,14 +325,14 @@ examples on this page are synthetic.*
   ([overview](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview),
   [GA announcement](https://techcommunity.microsoft.com/blog/azureobservabilityblog/announcing-general-availability-azure-monitor-dashboards-with-grafana/4468972)).
   No Azure Managed Grafana instance is involved.
-- **Deploy:** `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` deploys both billing audit
-  dashboards after `main.bicep`, each with
-  [`grafana-dashboard.bicep`](../billing-audit/grafana-dashboard.bicep). This one is
+- **Deploy:** the **Deploy to Azure** button deploys both billing audit dashboards unless you
+  choose **Workbook only**, and `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` deploys them too,
+  each with [`grafana-dashboard.bicep`](../billing-audit/grafana-dashboard.bicep). This one is
   [`grafana/claude-ccu-dashboard.json`](../billing-audit/grafana/claude-ccu-dashboard.json), with its
   audit workspace, the workbook link and the link to the request-level dashboard filled in. To add
   it by hand or from your own pipeline, build it with `Build-GrafanaDashboard.ps1`, then import it
   in the portal or deploy it with Bicep
-  ([steps](billing-audit-implementation-guide.md#add-the-two-dashboards-with-grafana)).
+  ([steps](billing-audit-script-reference.md#import-the-dashboards-by-hand)).
   *Observed, not documented (2026-12-03): the Microsoft.Dashboard provider offers API version
   2026-09-01 for dashboards and dashboard definitions; the template uses it.*
 - **Links:** a links bar at the top opens **Foundry billing audit: Azure OpenAI and other models**,
@@ -296,7 +357,7 @@ What's on it, top to bottom:
 
 | Panel | What it shows |
 |---|---|
-| **Data readiness** | UTC days, Foundry resources, token metrics and bill copied, last copy, list rates read, rates for earlier days, rows not compared, days excluded, completeness |
+| **Data readiness** | UTC days, Foundry resources, token metrics and bill copied, last copy, Anthropic list rates, rates for earlier days, rows not compared, days excluded, completeness |
 | **Billed CCU and discount on compared usage** and **Verdict** | Billed Claude CCU (all), compared share, not compared (CCU), expected CCU at list, effective discount, contracted discount entered, difference |
 | **Expected CCU at list vs billed CCU** | Daily bars (expected) and line (billed), compared rows only |
 | **Billed minus expected at the contract (list if none)** | Daily gap: amber above zero (billed more), light blue below |
@@ -306,16 +367,20 @@ What's on it, top to bottom:
 | Collapsed sections | Largest gaps; days billed without a model and rows not comparable; data checks and list rates |
 
 Variables at the top match the workbook's parameters: **Foundry resources**, **Contracted
-discount**, **Tolerance (points)**, **Deployment types**, **Rate history** and **Selected row**. The
-time range is the dashboard's, in UTC.
+discount**, **Tolerance (points)**, **Deployment types**, **Rate history**, **Rate source** and
+**Selected row**. The time range is the dashboard's, in UTC.
 
 **Same numbers as the workbook.** The dashboard's 13 queries are the workbook tab's KQL with the
 parameters replaced by Grafana variables. On 2026-12-03 every panel's results were compared with the
 workbook's for the same resources, UTC days, rates and contract in the non-production tenant, at four
 decimals, for the last 30 days and for a 92-day window with a deployment-type override: no
-differences. **Update both** when you change a query. The Anthropic list rates live in one hidden
-dashboard variable, `rates` (Edit > Settings > Variables); update it with the workbook's
-**Claude list rates** parameter when prices change.
+differences. On 2026-12-04, after the live rates were added, both views' queries, run as stored on
+that tenant's data, gave the same numbers as before; with a synthetic rate change, they priced every
+day at the rate that covered it and marked the days around the change **Rate changed**. The
+repository's CI fails when the dashboard's copies of the workbook's queries differ. **Update both**
+when you change a query. The built-in rates are in one hidden dashboard variable, `rates` (Edit >
+Settings > Variables), and in the workbook's hidden **Claude list rates** parameter: keep them the
+same.
 
 Not supported in dashboards with Grafana, so not used here: alerts, reports, library panels,
 snapshots and playlists
@@ -324,16 +389,16 @@ snapshots and playlists
 ## Workbook or dashboard
 
 Both views compute the same numbers from the same copied tables, and both have the contract,
-tolerance, deployment types, rate history, the exceptions and the data checks. They differ in how
-you open, scope and navigate them:
+tolerance, deployment types, rate history, rate source, the exceptions and the data checks. They
+differ in how you open, scope and navigate them:
 
 | | Workbook: **Claude (CCU)** tab | Dashboard: **Claude (CCU) billing audit** |
 |---|---|---|
 | **Open it** | **Azure Monitor > Workbooks > Foundry billing audit > Claude (CCU)** | **Azure Monitor > Dashboards with Grafana > claude-ccu-billing-audit > Open Dashboard with Grafana**, or the links bar of the request-level dashboard |
 | **Period** | The tab's **Period**, default 30 days, separate from the workbook's **Audit window** | The dashboard's time range, default **Last 30 days**, in UTC |
 | **Foundry resources** | The workbook's **Foundry resources** list, from Azure Resource Graph: the resources the viewer can read | The resources with copied token metrics or deployments in the audit workspace |
-| **Contract, tolerance, deployment types, rate history** | Parameters on the tab | Variables at the top, with the same names and entries |
-| **List rates** | Read-only in **Anthropic's list rates used**. The hidden **Claude list rates** parameter holds them: **Edit**, change, save | Read-only in **Anthropic list rates used (USD per million tokens)**. The hidden `rates` variable holds them: **Edit > Settings > Variables**, change, save |
+| **Contract, tolerance, deployment types, rate history, rate source** | Parameters on the tab | Variables at the top, with the same names and entries |
+| **List rates** | Read daily from Anthropic's page, every version listed in **Anthropic's list rates used**. The built-in fallback is the hidden **Claude list rates** parameter: **Edit**, change, save | Read from the same table, listed in **Anthropic list rates used (USD per million tokens)**. The built-in fallback is the hidden `rates` variable: **Edit > Settings > Variables**, change, save |
 | **Readiness and headline** | Six readiness tiles and six headline tiles. The verdict is inside the Difference tile; the rows and days not compared are in the notes | **Data readiness** and **Billed CCU and discount on compared usage**, which has a **Not compared (CCU)** tile, and a separate **Verdict** |
 | **Status by day** | Status icons in the tables | A coloured **Status by UTC day** grid, one cell per day and row, and coloured statuses in the tables |
 | **Select a row** | Select it in the main table; **The selected row, by UTC day** appears below. Until then, a one-line hint | Select the model link, **Show this row by UTC day**: it fills **Selected row**, and **By UTC day** shows that row. Clear **Selected row** to list every row |
@@ -346,19 +411,18 @@ you open, scope and navigate them:
 
 | Who | Role | Scope | Why |
 |---|---|---|---|
-| Copy identity (the Automation account's managed identity) | Cost Management Reader | Each subscription with Foundry resources | Read billed CCU |
+| Copy identity (the Automation account's managed identity) | Cost Management Reader | Each subscription with a selected Foundry resource, and the audit subscription | Read billed CCU |
 | | Monitoring Reader | Each Foundry resource | Read token metrics and deployments |
-| | Monitoring Metrics Publisher | The data collection rule | Write rows |
+| | Monitoring Metrics Publisher | The data collection rule | Write rows, the list rates included. Reading Anthropic's page needs no role, only outbound HTTPS to `platform.claude.com` |
 | Workbook viewer | Workbook Reader (or Reader); Log Analytics Reader; Reader, or other read access | Workbook; audit workspace; the Foundry resources or a scope above them | Open the workbook and run the tab's queries. The workbook's **Foundry resources** list comes from Azure Resource Graph, which returns only resources the viewer can read ([Learn](https://learn.microsoft.com/azure/governance/resource-graph/overview#permissions-in-azure-resource-graph)) |
 | Dashboard viewer | Reader, and [Log Analytics Reader](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac) (or Monitoring Reader, which the [dashboards-with-Grafana sharing steps](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards) name) | Dashboard; audit workspace | Open the dashboard; panels run as the viewer and read only its tables in the audit workspace |
-| Deployer | Contributor, plus Owner or User Access Administrator for role assignments | Audit resource group and Foundry resources | Deploy, and give the copy identity its roles |
+| Deployer | Owner; or Contributor plus Role Based Access Control Administrator | The subscription you deploy to, and each subscription with a Foundry resource you audit | Deploy, and give the copy identity its roles ([why at the subscription](billing-audit-implementation-guide.md#to-deploy)) |
 
-`Deploy-FoundryBillingAudit.ps1 -CopyIdentityObjectId` gives the copy identity Monitoring Metrics
-Publisher and Monitoring Reader. Cost Management Reader is a separate prerequisite, assigned once
-per subscription by someone who can assign roles there (Owner or User Access Administrator on the
-subscription or above); the deployer doesn't need that right if the identity already has the role,
-for example inherited from a management group. See the
-[implementation guide](billing-audit-implementation-guide.md).
+The **Deploy to Azure** button gives the copy identity all three roles. With the deploy script,
+`-CopyIdentityObjectId` gives it Monitoring Metrics Publisher and Monitoring Reader, and Cost
+Management Reader is a separate step, by someone who can assign roles on the subscription or above
+([steps](billing-audit-script-reference.md#schedule-the-copy-yourself)). Assigned once on a
+management group, Cost Management Reader covers every subscription under it.
 
 ## Limits and data completeness
 
@@ -369,9 +433,16 @@ Documented:
 - **Foundry's own cost estimates don't reflect private-offer discounts**
   ([Claude billing](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing));
   the audit uses billed CCU from Cost Management.
-- Claude pricing shows **no effective dates** for its rates, and the audit has no verified
-  historical dates. By default earlier days use the rates as read, and **Data readiness** says
-  *Assumed*; **Rate history: No rate for earlier days** makes those days *No rate* instead.
+- Claude pricing shows **no effective dates** for its rates. The daily copy dates a change to
+  within a day by its reads, and the days around it read **Rate changed**
+  ([how](#anthropics-list-rates)). Days before a model's first rates use those rates by default:
+  the workbook's **Rate basis** says *assumed for earlier days*, and the dashboard's **Data
+  readiness** says *Assumed* under **Rates for earlier days**. **Rate history: Earlier days: No
+  rate** makes those days *No rate* instead.
+- **Long prompts:** Anthropic prices some models higher for prompts over a length, such as 100,000
+  tokens. Azure Monitor's token metrics don't split tokens by prompt length, so the audit prices
+  every token at the model's standard rate, and lists the long-prompt rates without using them.
+  Heavy use of long prompts on such a model would read as billed above list.
 
 Observed, not documented:
 
@@ -412,13 +483,25 @@ What it doesn't do:
   panels with no instance, no extra identity and no Grafana cost.
 - **REJECTED: filling the dashboard's placeholders with a Bicep `replace()`**, because ARM limits a
   string in a template expression to 131,072 characters and the dashboard is longer; the deploy
-  script fills them in, or `Build-GrafanaDashboard.ps1` when you add the dashboard by hand.
+  script fills them in, the Deploy to Azure template sets each field in the parsed JSON, and
+  `Build-GrafanaDashboard.ps1` fills them when you add the dashboard by hand.
+- **REJECTED: only a rates table you maintain by hand**, as the audit had until 2026-12-04, because
+  after a missed price change every later day would look like a change in the discount. The daily
+  read dates each change to within a day, and the built-in table stays as the fallback.
+- **REJECTED: the Azure Retail Prices API as the rates source**, because it has no Claude rates:
+  queries for products and meters named Claude or Anthropic returned nothing on 2026-12-05. Claude
+  in Foundry is billed in CCU at $0.01, so the per-token list rates come only from Anthropic
+  ([How tokens become CCU](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing#how-tokens-become-ccu)).
+- **REJECTED: keeping the last rates silently when the page can't be read**, because then no one
+  would know the rates had stopped updating; the run records a *Failed* check, and the tile reads
+  **Failed**, or **Stale** after 2 days without a read.
 
 ## Sources
 
 - [Claude consumption units (CCU) billing](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/claude-models-billing): how tokens become CCU; cost visibility; estimates and private offers
 - [Analyze costs with Cost Management](https://learn.microsoft.com/azure/foundry/how-to/analyze-costs-cost-management): Claude costs on the Foundry resource; 8 to 24 hours delay
-- [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing): list rates, cache multipliers, US Data Zone 1.1x for Claude 4.6 and later (checked 2026-12-03)
+- [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing): list rates, cache multipliers, US Data Zone 1.1x for Claude 4.6 and later (checked 2026-12-03); read daily by the copy as [Markdown](https://platform.claude.com/docs/en/about-claude/pricing.md) (read 2026-12-05)
+- [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices): no Claude or Anthropic items (queried 2026-12-05)
 - [Foundry token metrics](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-cognitiveservices-accounts-metrics)
 - [Cost Management Query API](https://learn.microsoft.com/rest/api/cost-management/query/usage)
 - [Logs Ingestion API](https://learn.microsoft.com/azure/azure-monitor/logs/logs-ingestion-api-overview)

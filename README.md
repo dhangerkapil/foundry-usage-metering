@@ -15,7 +15,7 @@ users what they are consuming and what it costs.
 |---|---|
 | Measure token **totals and cost** across publishers, price tokens from the Retail Prices API, and parse each publisher's usage block | **This README** and its two scripts |
 | Meter **each request** behind your own gateway: record `apim-request-id`, join it to Foundry's diagnostic logs, and total usage by user, model, project, resource, region or subscription | **[Request-level metering guide](docs/request-level-metering.md)**: step-by-step setup with tested commands and queries, a demo script and access control |
-| **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then the **[implementation guide](docs/billing-audit-implementation-guide.md)** to deploy its workbook, dashboards and scripts, and the **[user guide](docs/billing-audit-user-guide.md)** to read them |
+| **Audit the bill** every day: check that Foundry's per-request logs and your gateway's records add up to what Cost Management charged, for Foundry resources in any subscription and region | **[Billing audit](docs/billing-audit.md)**: how it works and what it found. Then **[Deploy to Azure](#deploy-the-billing-audit)**, and the **[user guide](docs/billing-audit-user-guide.md)** to read it |
 | See and present the **full audit**: Azure OpenAI and other models billed in tokens, then Claude billed in CCU, in the **Foundry billing audit** workbook or in two linked Azure Monitor dashboards with Grafana | **[Billing audit](docs/billing-audit.md#read-it-in-the-workbook-or-in-grafana)** for where each view is in the workbook and in Grafana, then the **[billing audit demo runbook](docs/billing-audit-demo-runbook.md)**: 15 steps, 45 minutes |
 | Check that **Claude's bill carries your negotiated discount**: billed CCU against the same tokens at Anthropic's list rates, per model, token type and UTC day, in the workbook or an Azure Monitor dashboard with Grafana | **[Claude (CCU) audit](docs/claude-ccu-audit.md)**, then the **[Claude (CCU) demo runbook](docs/claude-ccu-demo-runbook.md)** to present it on its own |
 | **Keep daily token counts** past Azure Monitor's 93 days, per Foundry resource, deployment and model, including Claude's cache reads and writes | **[Export the token metrics](#export-the-token-metrics-before-they-expire)** with [`Export-FoundryTokenMetrics.ps1`](billing-audit/Export-FoundryTokenMetrics.ps1). Read-only; run it before the oldest days drop off |
@@ -24,6 +24,18 @@ users what they are consuming and what it costs.
 
 Read the guides in that order: the billing audit builds on the gateway record and the log
 queries from the request-level guide.
+
+### Deploy the billing audit
+
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2Fazuredeploy.json/createUIDefinitionUri/https%3A%2F%2Fraw.githubusercontent.com%2Fdhangerkapil%2Ffoundry-usage-metering%2Fmain%2Fbilling-audit%2FcreateUiDefinition.json)
+
+One form in the Azure portal deploys the billing audit into your subscription in about two
+minutes: the audit tables, the daily copy in Azure Automation with every role it needs, and the
+workbook, the two dashboards with Grafana, or both. The daily copy also reads Anthropic's Claude
+list rates, so the Claude (CCU) audit keeps its prices current by itself. You need **Owner** on the
+subscription you deploy to and on each subscription with Foundry resources you audit. Roles, the
+form and how to check it works: the
+[implementation guide](docs/billing-audit-implementation-guide.md).
 
 > **Figures here were measured on 2026-10-06 / 2026-10-07** against one Foundry (AIServices)
 > account in `eastus2` running **29 deployments across five publishers** — OpenAI, Anthropic,
@@ -309,7 +321,8 @@ What that means for a metering system:
    precisely, so 1 − billed CCU ÷ expected CCU gives the discount the bill implies.
 
 The [Claude (CCU) audit](docs/claude-ccu-audit.md) does this every day, as the Claude part of the
-[billing audit](docs/billing-audit.md): its workbook has a **Claude (CCU)** tab, and the optional
+[billing audit](docs/billing-audit.md), with the list rates read from Anthropic's pricing page each
+day: its workbook has a **Claude (CCU)** tab, and the optional
 **Claude (CCU) billing audit** dashboard in Azure Monitor dashboards with Grafana shows the same
 numbers. That dashboard links to its companion for the models billed in tokens, **Foundry billing
 audit: Azure OpenAI and other models**. To present Claude on its own, follow the
@@ -976,8 +989,8 @@ The documents are in [`docs/`](docs) and listed in the table at the top. The cod
 | [`Build-FoundryPriceTable.ps1`](Build-FoundryPriceTable.ps1) | The cached price table, dot-sourced by the telemetry script. Functions below |
 | [`Invoke-ProviderMeteringDemo.ps1`](Invoke-ProviderMeteringDemo.ps1) | Re-runs this README's provider findings against your own Foundry resource and marks each one PASS or DIFFERS |
 | [`docs/Invoke-RequestMeteringDemo.ps1`](docs/Invoke-RequestMeteringDemo.ps1) | Runs Steps 4 to 6 of the request-level guide as a live demo |
-| [`billing-audit/`](billing-audit) | The billing audit: Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-script-reference.md)). Also the standalone [token-metrics export](#export-the-token-metrics-before-they-expire) |
-| [`billing-audit/grafana/`](billing-audit/grafana) | The two dashboards for Azure Monitor dashboards with Grafana, each deployed by [`grafana-dashboard.bicep`](billing-audit/grafana-dashboard.bicep): `foundry-billing-audit-dashboard.json`, the audit of Azure OpenAI and other models billed in tokens ([how](docs/billing-audit-user-guide.md#the-same-audit-in-azure-monitor-dashboards-with-grafana)), and `claude-ccu-dashboard.json`, the Claude (CCU) audit ([how](docs/claude-ccu-audit.md#the-dashboard-with-grafana)). The deploy script's `-GrafanaDashboard` deploys both; to import them by hand or deploy them from your own pipeline, [`Build-GrafanaDashboard.ps1`](billing-audit/Build-GrafanaDashboard.ps1) fills in their placeholders ([steps](docs/billing-audit-implementation-guide.md#add-the-two-dashboards-with-grafana)) |
+| [`billing-audit/`](billing-audit) | The billing audit: the Deploy to Azure template ([`azuredeploy.bicep`](billing-audit/azuredeploy.bicep), built to `azuredeploy.json`) and its portal form ([`createUiDefinition.json`](billing-audit/createUiDefinition.json)), the other Bicep templates, the workbook, and the deploy, copy and demo scripts ([reference](docs/billing-audit-script-reference.md)). Also the standalone [token-metrics export](#export-the-token-metrics-before-they-expire) |
+| [`billing-audit/grafana/`](billing-audit/grafana) | The two dashboards for Azure Monitor dashboards with Grafana, each deployed by [`grafana-dashboard.bicep`](billing-audit/grafana-dashboard.bicep): `foundry-billing-audit-dashboard.json`, the audit of Azure OpenAI and other models billed in tokens ([how](docs/billing-audit-user-guide.md#the-same-audit-in-azure-monitor-dashboards-with-grafana)), and `claude-ccu-dashboard.json`, the Claude (CCU) audit ([how](docs/claude-ccu-audit.md#the-dashboard-with-grafana)). The Deploy to Azure button and the deploy script's `-GrafanaDashboard` deploy both; to import them by hand or deploy them from your own pipeline, [`Build-GrafanaDashboard.ps1`](billing-audit/Build-GrafanaDashboard.ps1) fills in their placeholders ([steps](docs/billing-audit-script-reference.md#import-the-dashboards-by-hand)) |
 | [`docs/images/`](docs/images) | The guides' diagrams, as PNG with SVG and draw.io sources, and masked screenshots of the workbook and the dashboards |
 
 **`Get-FoundryUsageTelemetry.ps1`** — the telemetry tiers:

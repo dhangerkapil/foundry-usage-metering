@@ -7,7 +7,7 @@ built this way, see the [design document](billing-audit.md).
 
 To read the audit, you need read access to the workbook or the dashboards, to the audit workspace
 and the Foundry logs workspaces, and to the Foundry resources: see
-[Roles you need](billing-audit-implementation-guide.md#roles-you-need), under **People who read the
+[Roles you need](billing-audit-implementation-guide.md#to-read-the-audit), under **To read the
 audit**.
 
 - [Use the workbook](#use-the-workbook)
@@ -49,14 +49,14 @@ Their dates, statuses, model and deployment names are real, and so are the count
 ### Open it and set the parameters
 
 1. In the Azure portal, open **Monitor** > **Workbooks** > **Foundry billing audit**. Or use the
-   link the deploy script printed.
+   deployment's `workbookUrl` output, or the link the deploy script printed.
 2. Check the parameters at the top:
 
    | Parameter | What to choose | Default |
    |---|---|---|
-   | **Subscriptions** | The subscriptions with the Foundry resources and the workspaces | Every subscription the deploy script found |
+   | **Subscriptions** | The subscriptions with the Foundry resources and the workspaces | Set at deployment: the subscriptions of the audit, the Foundry resources and the workspaces |
    | **Audit workspace** | The workspace with `FoundryBilledUsage_CL` and `FoundryGatewayRequests_CL` | The deployed one |
-   | **Foundry logs workspaces** | Every workspace that receives Foundry's diagnostic logs, for example one per region. A request logged in several is counted once. | Found by the deploy script |
+   | **Foundry logs workspaces** | Every workspace that receives Foundry's diagnostic logs, for example one per region. A request logged in several is counted once. | Set at deployment: chosen on the form, or found by the deploy script |
    | **Foundry resources** | The Foundry resources to audit | All of them |
    | **Audit window** | Whole UTC days to audit. Today and yesterday are always left out. | **Last 30 days** |
    | **Tolerance (%)** | The token difference that counts as a match | **1** |
@@ -75,7 +75,7 @@ one row per resource, and the **Check** column must say **OK**.
 | Check says | What it means | What to do |
 |---|---|---|
 | **OK** | Billed data is copied for every day of the window, and the resource has Foundry logs. It doesn't need a log on every day, and request-log requests can be management or list calls without tokens | Compare **Days with logs** with **Days in window**, and read **Last log**, for gaps in the logs |
-| *No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.* | No copy has run for the subscription | Run the copy ([Step 4 of the implementation guide](billing-audit-implementation-guide.md#step-4-copy-every-day)) |
+| *No billed data copied for this subscription. Run Copy-FoundryBilledUsage.ps1.* | No copy has run for the subscription, or the copy identity can't read its cost | Wait for the daily copy, or [copy now](billing-audit-implementation-guide.md#check-that-it-works). For a subscription added later, deploy again with its Foundry resources selected, so the copy identity gets its role ([Copy every day](billing-audit-implementation-guide.md#copy-every-day)) |
 | *Billed data copied for N of M days. Run the copy for the missing days.* | Some days in the window were never copied | Run the copy with `-From` and `-To` covering the missing days |
 | *Billed but no Foundry logs: check the diagnostic setting and the Foundry logs workspaces.* | Usage was billed, but none of the selected logs workspaces has its logs | Check the diagnostic setting, and add its workspace to **Foundry logs workspaces** |
 | *No logs and no billed cost in the window.* | The resource wasn't used | Clear it from **Foundry resources**, or ignore it |
@@ -227,7 +227,8 @@ This tab rebuilds what the same tokens cost at Anthropic's list rates and compar
 [Claude (CCU) audit](claude-ccu-audit.md) explains the method and every status.
 
 1. **Read the status tiles first.** *Token metrics copied* and *Claude's bill copied* should read
-   *n of n*; *Completeness* says whether every row could be compared.
+   *n of n*; *Anthropic list rates* should read **Live**; *Completeness* says whether every row
+   could be compared.
 2. **Enter your contracted discount** in **Contracted discount**, as `model=percent` pairs, for
    example `claude-opus-5-5=20, claude-sonnet-5=15`, or `*=20` for every model not listed. Leave
    `none` to compare with list price.
@@ -235,18 +236,22 @@ This tab rebuilds what the same tokens cost at Anthropic's list rates and compar
    points and the verdict. It's assessed only when at least 95% of billed CCU is compared.
 4. **Select a row** of the main table to see it by UTC day, and use **Largest gaps against the
    contract** to find the days to raise with support.
-5. **Keep the rates current.** Anthropic's list rates are in the **Claude list rates** parameter,
-   read from [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Add a model
-   there when you deploy a new one; until then its rows read *No rate*, never zero. The tab shows
-   the rates read-only, in the collapsed group **Anthropic's list rates used**; the parameter itself
-   is hidden while you read the workbook. To change it, select **Edit**, then save the workbook,
-   which needs write access to it. A rerun of the deploy script replaces the workbook with the
-   template in this repository ([Step 3 of the implementation guide](billing-audit-implementation-guide.md#step-3-deploy)).
+5. **The rates keep themselves current.** The daily copy reads Anthropic's list rates from
+   [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing) every day, and a model
+   new on the page is priced from the next copy. The collapsed group **Anthropic's list rates used**
+   lists every version, with when it was read. If the tile reads **Failed** or **Stale**, the audit
+   keeps the rates it read before; **Data checks** gives the reason. Days around a price change
+   read **Rate changed** and aren't compared, because they could be billed at either rate
+   ([details](claude-ccu-audit.md#anthropics-list-rates)). A model the page doesn't list reads
+   *No rate*, never zero, until you add it to the hidden built-in **Claude list rates**: select
+   **Edit**, change it, and save the workbook, which needs write access. Deploying again replaces
+   the workbook with the repository's template, so keep a note of what you added.
 
 ### The same audit in Azure Monitor dashboards with Grafana
 
-With `-GrafanaDashboard`, the deploy script also adds two dashboards to Azure Monitor dashboards
-with Grafana. **Foundry billing audit: Azure OpenAI and other models** covers every tab above except
+The **Deploy to Azure** button adds two dashboards to Azure Monitor dashboards with Grafana, unless
+you chose **Workbook only**; the deploy script adds them with `-GrafanaDashboard`.
+**Foundry billing audit: Azure OpenAI and other models** covers every tab above except
 Claude (CCU), and **Claude (CCU) billing audit** covers Claude. No Azure Managed Grafana instance is
 involved: the panels run their Log Analytics queries as the person viewing them. The request-level
 dashboard's queries are the workbook's, with its parameters as dashboard variables; two small panels,
@@ -255,8 +260,8 @@ dashboard's queries are the workbook's, with its parameters as dashboard variabl
 every tab and parameter to the dashboards, and lists where the two surfaces differ.
 
 **Open it.** In the Azure portal, open **Azure Monitor** > **Dashboards with Grafana** >
-**foundry-billing-audit** > **Open Dashboard with Grafana**, or use the link the deploy script
-printed. The gallery tags it *Azure OpenAI*, *Tokens* and *Billing audit*.
+**foundry-billing-audit** > **Open Dashboard with Grafana**, or use the deployment's
+`auditDashboardUrl` output. The gallery tags it *Azure OpenAI*, *Tokens* and *Billing audit*.
 
 ![The top of the dashboard Foundry billing audit: Azure OpenAI and other models: the controls, the links bar, the header, the five headline tiles with their notes and the start of the summary table](images/billing-audit-dashboard-overview.png)
 
@@ -462,4 +467,4 @@ least the month plus a few days.
 - [Query across resources, permissions](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#permissions-required): read permission on each workspace queried, as Log Analytics Reader gives (checked 2026-12-03)
 - [Use Azure Monitor dashboards with Grafana](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-use-grafana-dashboards#share-links-to-dashboards): Reader to view a dashboard, Contributor to edit it, viewers need access to its data sources (checked 2026-12-03)
 - [Manage access to Log Analytics workspaces](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access#azure-rbac): Log Analytics Reader can view and search all monitoring data (checked 2026-12-03)
-- [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), Anthropic: the list rates in the **Claude list rates** parameter (read 2026-12-03)
+- [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), Anthropic: the list rates the daily copy reads, and the built-in **Claude list rates** (read 2026-12-03)
