@@ -92,7 +92,7 @@ drill-down to the requests. Editable sources: [draw.io](images/foundry-billing-a
 
 ## How it works
 
-![Architecture and data flow of the Foundry billing audit: applications call Microsoft Foundry, optionally through an API gateway that writes its own record of each request; Foundry's diagnostic settings send logs to one or more Foundry logs workspaces; a daily copy writes billed usage and Claude's token metrics, deployments and billed CCU to the audit workspace; the workbook and two dashboards with Grafana read them as the viewer](images/foundry-billing-audit-architecture.png)
+![Architecture and data flow of the Foundry billing audit: applications call Microsoft Foundry, optionally through an API gateway that writes its own record of each request; Foundry's diagnostic settings send logs to one or more Foundry logs workspaces; a daily copy writes billed usage, Claude's token metrics, deployments and billed CCU, and Anthropic's list rates read from its pricing page, to the audit workspace; the workbook and two dashboards with Grafana read them as the viewer; the Deploy to Azure button deploys it all](images/foundry-billing-audit-architecture.png)
 
 *Both methods in one picture: what is written as requests happen, what the daily copy reads and
 writes, the views, and the access each view needs. Editable sources:

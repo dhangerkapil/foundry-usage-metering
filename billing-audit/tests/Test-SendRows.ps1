@@ -18,7 +18,7 @@ foreach ($name in 'Send-Rows', 'Send-RowBatches', 'Test-TransientError', 'Get-Re
     . ([scriptblock]::Create($def.Extent.Text))
 }
 
-$LogsIngestionEndpoint = 'https://dcr-test.eastus2-1.ingest.monitor.azure.com'
+$LogsIngestionEndpoint = 'https://dcr-foundry-billing-audit-abcd.eastus2-1.ingest.monitor.azure.com'
 $DataCollectionRuleImmutableId = 'dcr-00000000000000000000000000000000'
 $StreamName = 'Custom-FoundryBilledUsage'
 $SubscriptionList = @('00000000-0000-0000-0000-000000000000')

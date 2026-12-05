@@ -102,17 +102,23 @@
         <mxCell id="o4a" value="No billed CCU / Billed, no tokens" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
           <mxGeometry x="808" y="308" width="190" height="48" as="geometry"/>
         </mxCell>
-        <mxCell id="o5" value="No rate (never priced at zero)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
-          <mxGeometry x="1084" y="308" width="194" height="66" as="geometry"/>
+        <mxCell id="o5g" value="" style="rounded=1;absoluteArcSize=1;arcSize=14;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#6B7785;strokeWidth=1;verticalAlign=top;align=left;spacingLeft=16;spacingTop=8;fontFamily=Segoe UI;fontSize=14;fontStyle=1;fontColor=#6B7785;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="1008" y="304" width="334" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="o5" value="No rate (never priced at zero)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="o5g">
+          <mxGeometry x="8" y="8" width="318" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="o5b" value="Rate changed (list rate changed between two daily reads: priced at both, not compared)" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="o5g">
+          <mxGeometry x="8" y="44" width="318" height="48" as="geometry"/>
         </mxCell>
         <mxCell id="t1" value="Gap of at least&lt;br&gt;0.01 CCU offset at least 80%&lt;br&gt;by the opposite gap on the&lt;br&gt;adjacent day?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=2;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;spacingBottom=8;" vertex="1" parent="1">
           <mxGeometry x="743" y="378" width="320" height="112" as="geometry"/>
         </mxCell>
         <mxCell id="ts" value="&lt;b&gt;Timing shift (offset date)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;still excluded from the comparison&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EFEBF8;strokeColor=#8E72C8;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=6;spacingRight=6;dashed=1;" vertex="1" parent="1">
-          <mxGeometry x="1103" y="410" width="238" height="48" as="geometry"/>
+          <mxGeometry x="1103" y="412" width="238" height="44" as="geometry"/>
         </mxCell>
         <mxCell id="ex" value="&lt;b&gt;Excluded from the comparison&lt;/b&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
-          <mxGeometry x="1103" y="476" width="160" height="48" as="geometry"/>
+          <mxGeometry x="1103" y="478" width="160" height="44" as="geometry"/>
         </mxCell>
         <mxCell id="nt1" value="&lt;b&gt;The day's own status (daily table and status grid)&lt;/b&gt;&lt;br&gt;Classified on its own by the same rules as stage 2.&lt;br&gt;Status differs between the two bounds: No deployment type.&lt;br&gt;Outside tolerance and at least 80% offset by the opposite gap on the adjacent day: Timing shift (offset date), a possible shift whose cause isn't proven." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F4F7;strokeColor=#6B7785;strokeWidth=1.2;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;dashed=1;" vertex="1" parent="1">
           <mxGeometry x="1352" y="240" width="204" height="236" as="geometry"/>
@@ -211,7 +217,7 @@
             <mxPoint x="8" y="0" as="offset"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="n5" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#6B7785;strokeWidth=1.5;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#6B7785;labelBackgroundColor=none;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;align=left;fontStyle=1;" edge="1" parent="1" source="q5" target="o5">
+        <mxCell id="n5" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;html=1;strokeColor=#6B7785;strokeWidth=1.5;endArrow=block;endFill=1;endSize=8;fontFamily=Segoe UI;fontSize=14;fontColor=#6B7785;labelBackgroundColor=none;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5179640718562875;entryY=0;entryDx=0;entryDy=0;align=left;fontStyle=1;" edge="1" parent="1" source="q5" target="o5g">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="8" y="0" as="offset"/>
           </mxGeometry>
