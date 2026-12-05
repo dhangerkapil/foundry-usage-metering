@@ -1,17 +1,17 @@
-// One billing audit dashboard for Azure Monitor dashboards with Grafana. Deploy-FoundryBillingAudit.ps1 deploys it
-// twice: grafana/foundry-billing-audit-dashboard.json (Azure OpenAI and other models billed in tokens) and
+// One billing audit dashboard for Azure Monitor dashboards with Grafana, deployed twice:
+// grafana/foundry-billing-audit-dashboard.json (Azure OpenAI and other models billed in tokens) and
 // grafana/claude-ccu-dashboard.json (Claude, billed in CCU).
 //
 // No Azure Managed Grafana instance is involved: the dashboard's panels query the audit workspace (and, for the
 // request-level dashboard, the Foundry logs workspaces) through the built-in Azure Monitor data source, as the
 // person viewing the dashboard.
 //
-// Deploy it with Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard, after main.bicep, or with a parameters file that
-// Build-GrafanaDashboard.ps1 writes. Both scripts fill in the workspaces, the Foundry resources and the links in the
-// dashboard JSON. A template function can't do it here: ARM limits a string in a template expression to 131,072
-// characters, and the dashboards are longer.
+// Three things deploy it, each filling in the workspaces, the Foundry resources and the links in the dashboard JSON:
+// azuredeploy.bicep (the Deploy to Azure button), Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard, and a parameters file
+// that Build-GrafanaDashboard.ps1 writes. The scripts replace the placeholders as text. azuredeploy.bicep sets the
+// same fields one by one, because ARM's string functions stop at 131,072 characters and the dashboards are longer.
 
-@description('Region of the dashboard. The script uses the audit workspace\'s region.')
+@description('Region of the dashboard.')
 param location string = resourceGroup().location
 
 @description('Name of the dashboard resource.')

@@ -35,11 +35,11 @@ recording without permission: for the contract steps, use a hypothetical discoun
    - the workbook's **Claude (CCU)** tab;
    - **Azure Monitor > Dashboards with Grafana > `claude-ccu-billing-audit` > Open Dashboard with
      Grafana** (for steps 8 to 13);
-   - **Log Analytics workspaces > `<audit workspace>` > Logs**, with the two queries from step 3
-     pasted into two query tabs;
+   - **Log Analytics workspaces > `<audit workspace>` > Logs**, with the three queries from step 3
+     pasted into three query tabs;
    - the [audit page](claude-ccu-audit.md) or the deck, for the diagrams.
 5. **Reset the parameters:** Contracted discount `none`, Tolerance `2`, Deployment types `none`,
-   Rate history *Earlier days use the rates as read*, no row selected.
+   Rate history *Earlier days use the rates as read*, Rate source *Live*, no row selected.
 
 ## The demo
 
@@ -66,13 +66,14 @@ recording without permission: for the contract steps, use a hypothetical discoun
 
 - **Show:** the architecture diagram, then the Logs tab.
 - **Say:** "Once a day an Automation runbook, running as a managed identity with read-only roles,
-  copies three things into Log Analytics: Azure Monitor's token totals, each deployment's model and
-  type, and Claude's billed CCU from Cost Management. Azure Monitor keeps token metrics for 93 days;
-  the audit keeps them 400 days, so a closed quarter stays auditable."
+  copies four things into Log Analytics: Azure Monitor's token totals, each deployment's model and
+  type, Claude's billed CCU from Cost Management, and Anthropic's list rates from its public pricing
+  page. Azure Monitor keeps token metrics for 93 days; the audit keeps them 400 days, so a closed
+  quarter stays auditable."
 - **Run** (behind the scenes this is the raw input the audit reads). Replace the placeholders with
   the customer's own subscription, Foundry resource and UTC days: the workbook's parameters don't
   scope a separate Logs query, and the workspace may hold other subscriptions. Each copy writes
-  every day again, so both queries take the latest copy of each day. The table also holds
+  every day again, so the first two queries take the latest copy of each day. The table also holds
   per-model plans billed per 1,000 tokens, so the first query keeps only CCU.
 
   ```kusto
@@ -103,18 +104,34 @@ recording without permission: for the contract steps, use a hypothetical discoun
   | order by Day desc, Model asc
   ```
 
+  ```kusto
+  // Anthropic's list rates as the daily copy last read them, USD per million tokens
+  FoundryClaudeRates_CL
+  | where TimeGenerated > ago(7d)
+  | summarize arg_max(TimeGenerated, *) by Model, Tier
+  | project TimeGenerated, Model, Tier, InputPerM, CacheWrite5mPerM, CacheWrite1hPerM, CacheReadPerM, OutputPerM, DataZoneMultiplier, Status
+  | order by Model asc, Tier asc
+  ```
+
 - **Point at:** `UsageType` (input-tokens, output-tokens, cache reads and writes) on the bill, and
   the matching token metrics (`InputTokens`, `OutputTokens`, `cacheReadInputTokens`,
-  `ephemeral5mInputTokens`, `ephemeral1hInputTokens`).
+  `ephemeral5mInputTokens`, `ephemeral1hInputTokens`). In the third tab, the `(rates check)` row
+  with **Status** `OK`, and the customer's models with the time they were read.
 
 ### 4. Freshness and completeness (3 min)
 
 - **Show:** the status tiles at the top of the Claude (CCU) tab.
 - **Point at, left to right:** UTC days in the period; Foundry resources; *Token metrics copied* and
-  *Claude's bill copied* (resource-days and subscription-days, with the last copy in UTC); *List
-  rates read*, marked *Assumed* because the rates have no verified effective dates; *Completeness*.
+  *Claude's bill copied* (resource-days and subscription-days, with the last copy in UTC);
+  *Anthropic list rates*, **Live**, with the time the daily copy last read Anthropic's pricing
+  page; *Completeness*.
 - **Say:** "Read these first. If a day wasn't copied, or a row can't be compared, the audit says so
-  here, and it never counts a missing day as zero."
+  here, and it never counts a missing day as zero. The list rates come from Anthropic's pricing
+  page, read every day, so nobody maintains a price list. If a price changes, the days around the
+  change are shown but not compared, because they could be billed at either rate."
+- **Behind the scenes:** the tile reads **Failed** if the last read of the page failed, and
+  **Stale** after 2 days without a read; the audit then keeps the rates it read before
+  ([details](claude-ccu-audit.md#anthropics-list-rates)).
 
 ### 5. Expected against billed (6 min)
 
@@ -177,8 +194,9 @@ the live dashboard shows that link first, then the workbook link.*
 
 ### 9. Data readiness (1 min)
 
-- **Point at:** the top strip: coverage of both copies, the last copy, *Rates for earlier days:
-  Assumed*, *Rows not compared*, *Days excluded* and *Completeness*.
+- **Point at:** the top strip: coverage of both copies, the last copy, *Anthropic list rates: Live*
+  and *Rates read*, *Rates for earlier days: Assumed*, *Rows not compared*, *Days excluded* and
+  *Completeness*.
 
 ### 10. Billing and discount, and the verdict (2 min)
 
@@ -211,8 +229,9 @@ the live dashboard shows that link first, then the workbook link.*
 
 - Enter the real contracted discount in both views, and agree the tolerance.
 - Review once a month, after the invoice closes, for the closed month.
-- Keep the list rates current: the workbook's **Claude list rates** parameter and the dashboard's
-  `rates` variable, from [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+- The list rates keep themselves current: the daily copy reads
+  [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing). Check the *Anthropic
+  list rates* tile reads **Live** before each monthly review.
 - Share the dashboard: Reader on the dashboard, and Log Analytics Reader (or Monitoring Reader) on
   the audit workspace.
 - Raise any *investigate* day with support, with the rows from the daily table.
@@ -222,11 +241,12 @@ the live dashboard shows that link first, then the workbook link.*
 | Symptom | Cause | Fix |
 |---|---|---|
 | Status tiles show *Incomplete* for recent days | The copy hasn't run since | Start the runbook, wait about 10 minutes, refresh |
-| A model reads *No rate* | It isn't in the rates table | Add it to **Claude list rates** (and the dashboard's `rates` variable) |
+| A model reads *No rate* | Anthropic's page doesn't list it, or it's new and not read yet | Wait for the next daily copy; if the page doesn't list it, add it to **Claude list rates** (and the dashboard's `rates` variable) |
+| *Anthropic list rates* reads **Failed** or **Stale** | The last read of the pricing page failed, or the copy hasn't run for 2 days | Open **Data checks** for the reason; check the Automation job. The audit keeps the rates read before |
 | *No deployment type* rows | The deployment was deleted before the first copy | Enter `deployment=GlobalStandard` or `deployment=DataZoneStandard` |
 | Dashboard panels are empty and say *No compared days for this scope* | Time range or **Foundry resources** excludes the usage | Set *Last 30 days* and *All* |
 | Dashboard panels show an access error | The viewer can't read the audit workspace | Give Log Analytics Reader (or Monitoring Reader) on the workspace |
-| Dashboard says *Failed to load dashboard* | The definition JSON was edited and is malformed | Redeploy it from the repo with `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` |
+| Dashboard says *Failed to load dashboard* | The definition JSON was edited and is malformed | Deploy the audit again with the **Deploy to Azure** button and the same values, or with `Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard` |
 | No live data available | A new environment, or no Claude usage | Show the empty state: *Nothing billed*, *Not assessed*, and the worked example |
 
 ![The empty state in an environment with no Claude usage](images/claude-ccu-dashboard-empty.png)

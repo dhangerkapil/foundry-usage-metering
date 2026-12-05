@@ -92,7 +92,7 @@ drill-down to the requests. Editable sources: [draw.io](images/foundry-billing-a
 
 ## How it works
 
-![Architecture and data flow of the Foundry billing audit: applications call Microsoft Foundry, optionally through an API gateway that writes its own record of each request; Foundry's diagnostic settings send logs to one or more Foundry logs workspaces; a daily copy writes billed usage and Claude's token metrics, deployments and billed CCU to the audit workspace; the workbook and two dashboards with Grafana read them as the viewer](images/foundry-billing-audit-architecture.png)
+![Architecture and data flow of the Foundry billing audit: applications call Microsoft Foundry, optionally through an API gateway that writes its own record of each request; Foundry's diagnostic settings send logs to one or more Foundry logs workspaces; a daily copy writes billed usage, Claude's token metrics, deployments and billed CCU, and Anthropic's list rates read from its pricing page, to the audit workspace; the workbook and two dashboards with Grafana read them as the viewer; the Deploy to Azure button deploys it all](images/foundry-billing-audit-architecture.png)
 
 *Both methods in one picture: what is written as requests happen, what the daily copy reads and
 writes, the views, and the access each view needs. Editable sources:
@@ -207,9 +207,9 @@ defaults. The Claude (CCU) tab's own parameters are in the
 
 | Workbook parameter | Dashboard control | Default and choices |
 |---|---|---|
-| **Subscriptions** | None: the subscriptions the deployment searched | The subscriptions the deploy script found |
+| **Subscriptions** | None: the subscriptions the deployment searched | The subscriptions set at deployment |
 | **Audit workspace** | None: set when deployed | The deployed audit workspace |
-| **Foundry logs workspaces** | **Foundry logs workspaces** | The workspaces the deploy script found. The dashboard's default is **All** of them; to change its list, redeploy or edit the variable |
+| **Foundry logs workspaces** | **Foundry logs workspaces** | The workspaces set at deployment: chosen on the form, or found by the deploy script. The dashboard's default is **All** of them; to change its list, redeploy or edit the variable |
 | **Foundry resources** | **Foundry resources** | **All**. Both list Foundry resources of kind AIServices or OpenAI from Azure Resource Graph, as the viewer. The dashboard's **Foundry resources in scope** panel counts the ones selected |
 | **Audit window** | The dashboard's time range | **Last 30 days**. Whole UTC days; today and yesterday are always left out |
 | **Tolerance (%)** | **Tolerance (%)** | 0.5, **1**, 2 or 5 |
@@ -662,13 +662,16 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
   slows down with many
   ([Learn](https://learn.microsoft.com/azure/azure-monitor/logs/cross-workspace-query#considerations)).
   Above a handful of logs workspaces, consider one audit per geography.
-- **Azure Automation was tested in one tenant.** The runbook, its managed identity and the daily
-  schedule worked in one test subscription, set up in the portal. We haven't watched a month of
-  scheduled runs.
+- **Azure Automation was tested in two tenants.** The Deploy to Azure template's runbook, managed
+  identity and first-copy schedules ran in a test subscription and in a non-production tenant, and
+  the portal steps for a hand-made schedule in one test subscription. We haven't watched a month of
+  scheduled daily runs.
 - **Restated days change the totals.** Cost Management can restate a recent day, so the workbook
-  uses the newest copy of each day and leaves out today and yesterday. A copy limited with
-  `-FoundryResourceId` becomes the newest copy of its days and hides every other resource's
-  billed rows for them. So the daily copy must cover every resource.
+  uses the newest copy of each day and leaves out today and yesterday. Azure Monitor can also
+  revise a past day's token totals slightly
+  ([observed](billing-audit-script-reference.md#rules-for-the-copies)); the newest copy wins there
+  too. A copy limited with `-FoundryResourceId` becomes the newest copy of its days and hides every
+  other resource's billed rows for them. So the daily copy must cover every resource.
 - **One currency label.** The tiles add up billed cost for every selected Foundry resource and show
   one currency, taken from the billed rows. Nothing converts currencies. If your subscriptions are
   billed in different currencies, audit them separately, for example by selecting only the Foundry
@@ -687,9 +690,9 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
     ([throttling](https://learn.microsoft.com/azure/governance/resource-graph/overview#throttling)).
     A throttled or empty list leaves the cost audit with nothing to assess; **Foundry resources in
     scope** says so. If Resource Graph is throttling, reload the dashboard in a minute.
-  - Each query exists twice, in the workbook and in a dashboard. The CI step *Grafana dashboard
-    matches the workbook* checks the request-level dashboard; nothing checks the Claude dashboard's
-    copies against the workbook, so change those with the workbook by hand.
+  - Each query exists twice, in the workbook and in a dashboard. The CI steps *Grafana dashboard
+    matches the workbook* and *Claude (CCU) dashboard matches the workbook* fail when a dashboard's
+    copy differs from the workbook's, so change both together.
   - *Observed, not documented (2026-12-03):* after a redeploy, a portal tab that already had the
     dashboard open kept showing the old version, because the portal keeps the open Grafana frame.
     Reloading the portal page showed the new one.
@@ -716,8 +719,9 @@ deployed workbook: $400.78 billed against $400.74 priced logs.
 - **Azure Monitor dashboards with Grafana:** no cost, and no Grafana instance to run
   ([Grafana in Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/visualize/visualize-grafana-overview)).
   Their panels run Log Analytics queries, like the workbook's.
-- **Azure Automation, if you use it:** the Basic tier includes 500 job minutes a month, then
-  $0.002 a minute in East US 2. A daily run of under a minute uses about 30 minutes a month.
+- **Azure Automation:** the Basic tier includes 500 job minutes a month, then $0.002 a minute in
+  East US 2. In our tests a daily copy took 1 to 11 minutes, longer when Cost Management throttled
+  it, so about 30 to 330 minutes a month.
 
 To remove the audit, follow
 [Remove everything](billing-audit-implementation-guide.md#remove-everything) in the guide.

@@ -8,15 +8,17 @@
 //   - FoundryTokenMetrics_CL: Azure Monitor's daily token totals per deployment, model and metric
 //   - FoundryDeployments_CL: each deployment's model, version and type (SKU) from Azure Resource Manager
 //   - FoundryClaudeBilledUsage_CL: Claude's billed CCU per day, deployment, model and usage type
-//   - a data collection rule that accepts all five through the Logs Ingestion API
+//   - FoundryClaudeRates_CL: Anthropic's Claude list rates, read from Anthropic's pricing page on each copy
+//   - a data collection rule that accepts all six through the Logs Ingestion API
 //   - Monitoring Metrics Publisher on that rule for the identities that upload rows
 //   - the workbook, in Azure Monitor > Workbooks
 //
-// The Claude (CCU) dashboard for Azure Monitor dashboards with Grafana is a separate template,
-// grafana-dashboard.bicep, deployed after this one (Deploy-FoundryBillingAudit.ps1 -GrafanaDashboard).
+// The two dashboards for Azure Monitor dashboards with Grafana are a separate template, grafana-dashboard.bicep,
+// deployed after this one.
 //
-// Deploy it with Deploy-FoundryBillingAudit.ps1, which fills in the workbook's default
-// workspaces and Foundry resources. See docs/billing-audit-implementation-guide.md.
+// Deploy it with the Deploy to Azure button (azuredeploy.bicep, which also sets up the daily copy and its roles) or with
+// Deploy-FoundryBillingAudit.ps1; both fill in the workbook's default workspaces and Foundry resources. See
+// docs/billing-audit-implementation-guide.md.
 
 @description('Region for the data collection rule and the workbook, and for the workspace if this template creates it. The rule must be in the workspace\'s region, so with an existing workspace, use that workspace\'s region.')
 param location string = resourceGroup().location
@@ -35,7 +37,7 @@ param existingWorkspaceResourceId string = ''
 @maxValue(730)
 param tableRetentionInDays int = 90
 
-@description('Retention for FoundryTokenMetrics_CL, FoundryDeployments_CL and FoundryClaudeBilledUsage_CL, in days. Azure Monitor keeps token metrics for 93 days; these tables keep them, and Claude\'s bill, for longer.')
+@description('Retention for FoundryTokenMetrics_CL, FoundryDeployments_CL, FoundryClaudeBilledUsage_CL and FoundryClaudeRates_CL, in days. Azure Monitor keeps token metrics for 93 days; these tables keep them, Claude\'s bill and the rates read, for longer.')
 @minValue(30)
 @maxValue(730)
 param historyRetentionInDays int = 400
@@ -54,6 +56,13 @@ param workbookSerializedData string = ''
 
 @description('Tags for every resource.')
 param tags object = {}
+
+@description('More tags per resource type, as the portal\'s tags control gives them: { \'Microsoft.Insights/workbooks\': { ... } }. Added to tags.')
+param tagsByResource object = {}
+
+var workspaceTags = union(tags, tagsByResource[?'Microsoft.OperationalInsights/workspaces'] ?? {})
+var ruleTags = union(tags, tagsByResource[?'Microsoft.Insights/dataCollectionRules'] ?? {})
+var workbookTags = union(tags, tagsByResource[?'Microsoft.Insights/workbooks'] ?? {})
 
 var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
 
@@ -141,6 +150,24 @@ var claudeBilledColumns = [
   { name: 'CostType', type: 'string', description: 'ActualCost or AmortizedCost.' }
 ]
 
+var claudeRatesColumns = [
+  { name: 'TimeGenerated', type: 'dateTime', description: 'When the copy job read Anthropic\'s pricing page (UTC).' }
+  { name: 'RunId', type: 'string', description: 'One ID per copy run.' }
+  { name: 'Model', type: 'string', description: 'Model ID as Foundry names it, for example claude-opus-5-5. (rates check) marks the result of the run\'s read.' }
+  { name: 'DisplayName', type: 'string', description: 'Model name as the page shows it.' }
+  { name: 'Tier', type: 'string', description: 'Empty, or a prompt-length tier that the audit shows but doesn\'t price with, for example prompts over 100,000 tokens.' }
+  { name: 'InputPerM', type: 'real', description: 'Input tokens, USD per million.' }
+  { name: 'CacheWrite5mPerM', type: 'real', description: '5-minute cache writes, USD per million tokens.' }
+  { name: 'CacheWrite1hPerM', type: 'real', description: '1-hour cache writes, USD per million tokens.' }
+  { name: 'CacheReadPerM', type: 'real', description: 'Cache hits and refreshes, USD per million tokens.' }
+  { name: 'OutputPerM', type: 'real', description: 'Output tokens, USD per million.' }
+  { name: 'DataZoneMultiplier', type: 'real', description: 'Multiplier for Data Zone deployments, from the page\'s data residency rule. Empty when the model\'s version is unknown.' }
+  { name: 'Source', type: 'string', description: 'The page that was read.' }
+  { name: 'PageSha256', type: 'string', description: 'SHA-256 of the page as read.' }
+  { name: 'Status', type: 'string', description: 'OK. On the (rates check) row: OK, or Failed when the page couldn\'t be read or checked, and then the run wrote no rates.' }
+  { name: 'Note', type: 'string', description: 'Warnings, or why the read failed.' }
+]
+
 // Table schemas spell the type dateTime; data collection rule streams spell it datetime.
 var billedStreamColumns = map(billedColumns, c => { name: c.name, type: toLower(c.type) })
 var gatewayStreamColumns = concat([
@@ -149,11 +176,12 @@ var gatewayStreamColumns = concat([
 var tokenMetricsStreamColumns = map(tokenMetricsColumns, c => { name: c.name, type: toLower(c.type) })
 var deploymentStreamColumns = map(deploymentColumns, c => { name: c.name, type: toLower(c.type) })
 var claudeBilledStreamColumns = map(claudeBilledColumns, c => { name: c.name, type: toLower(c.type) })
+var claudeRatesStreamColumns = map(claudeRatesColumns, c => { name: c.name, type: toLower(c.type) })
 
 resource newWorkspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (createWorkspace && empty(existingWorkspaceResourceId)) {
   name: workspaceName
   location: location
-  tags: tags
+  tags: workspaceTags
   properties: {
     sku: { name: 'PerGB2018' }
     retentionInDays: 30
@@ -178,6 +206,7 @@ module tables 'audit-tables.bicep' = {
     tokenMetricsColumns: tokenMetricsColumns
     deploymentColumns: deploymentColumns
     claudeBilledColumns: claudeBilledColumns
+    claudeRatesColumns: claudeRatesColumns
   }
   dependsOn: [
     newWorkspace
@@ -187,10 +216,10 @@ module tables 'audit-tables.bicep' = {
 resource dataCollectionRule 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
   name: dataCollectionRuleName
   location: location
-  tags: tags
+  tags: ruleTags
   kind: 'Direct'
   properties: {
-    description: 'Accepts billed usage, gateway records, token metrics, deployments and Claude billing for the Foundry billing audit.'
+    description: 'Accepts billed usage, gateway records, token metrics, deployments, Claude billing and Claude list rates for the Foundry billing audit.'
     streamDeclarations: {
       'Custom-FoundryBilledUsage': {
         columns: billedStreamColumns
@@ -206,6 +235,9 @@ resource dataCollectionRule 'Microsoft.Insights/dataCollectionRules@2023-03-11' 
       }
       'Custom-FoundryClaudeBilledUsage': {
         columns: claudeBilledStreamColumns
+      }
+      'Custom-FoundryClaudeRates': {
+        columns: claudeRatesStreamColumns
       }
     }
     destinations: {
@@ -247,6 +279,12 @@ resource dataCollectionRule 'Microsoft.Insights/dataCollectionRules@2023-03-11' 
         transformKql: 'source'
         outputStream: 'Custom-FoundryClaudeBilledUsage_CL'
       }
+      {
+        streams: [ 'Custom-FoundryClaudeRates' ]
+        destinations: [ 'auditWorkspace' ]
+        transformKql: 'source'
+        outputStream: 'Custom-FoundryClaudeRates_CL'
+      }
     ]
   }
   dependsOn: [
@@ -267,7 +305,7 @@ resource uploaderRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [f
 resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = if (!empty(workbookSerializedData)) {
   name: guid(resourceGroup().id, 'foundry-billing-audit', workbookDisplayName)
   location: location
-  tags: tags
+  tags: workbookTags
   kind: 'shared'
   properties: {
     displayName: workbookDisplayName

@@ -21,13 +21,13 @@
         <mxCell id="op1" value="×" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
           <mxGeometry x="218" y="166" width="36" height="36" as="geometry"/>
         </mxCell>
-        <mxCell id="B" value="&lt;b&gt;Anthropic list price for that token type&lt;br&gt;(USD per 1M tokens).&lt;/b&gt;&lt;br&gt;Cache writes: 5-minute = 1.25x input, 1-hour = 2x input;&lt;br&gt;cache read: the model's listed cache-read rate" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+        <mxCell id="B" value="&lt;b&gt;Anthropic list price for that token type&lt;br&gt;(USD per 1M tokens)&lt;/b&gt;, read daily&lt;br&gt;from Anthropic's pricing page.&lt;br&gt;Cache writes: 5-minute = 1.25x input, 1-hour = 2x input;&lt;br&gt;cache read: the model's listed cache-read rate" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
           <mxGeometry x="262" y="104" width="440" height="160" as="geometry"/>
         </mxCell>
         <mxCell id="op2" value="×" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
           <mxGeometry x="710" y="166" width="36" height="36" as="geometry"/>
         </mxCell>
-        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x&lt;br&gt;for Claude 4.6 and later models.&lt;br&gt;Earlier models: standard pricing (1.0x).&lt;br&gt;A model with no multiplier in the rates table&lt;br&gt;is compared at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
+        <mxCell id="Cx" value="&lt;b&gt;Deployment type:&lt;/b&gt;&lt;br&gt;Global Standard 1.0x.&lt;br&gt;US Data Zone Standard 1.1x&lt;br&gt;for Claude 4.6 and later models.&lt;br&gt;Earlier models: standard pricing (1.0x).&lt;br&gt;A model whose multiplier is empty in the rates&lt;br&gt;is compared at both 1.0x and 1.1x." style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="1">
           <mxGeometry x="754" y="104" width="360" height="160" as="geometry"/>
         </mxCell>
         <mxCell id="op3" value="÷" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#3E6A9E;strokeColor=#FFFFFF;strokeWidth=2;fontColor=#FFFFFF;fontStyle=1;fontSize=20;fontFamily=Segoe UI;" vertex="1" parent="1">
@@ -83,6 +83,9 @@
         </mxCell>
         <mxCell id="lg-ts-t" value="Possible timing shift" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#2B3A4A;spacing=0;" vertex="1" parent="oc">
           <mxGeometry x="932" y="6" width="130" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="rc" value="Days around a list-price change: Rate changed, priced at both rates, not compared." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontFamily=Segoe UI;fontSize=14;fontColor=#5F6B7A;spacing=0;" vertex="1" parent="oc">
+          <mxGeometry x="82" y="6" width="592" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="o1" value="&lt;b&gt;List price&lt;br&gt;(no discount)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:14px;&quot;&gt;when no contract&lt;br&gt;is entered&lt;/span&gt;" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#DCE6F2;strokeColor=#3E6A9E;strokeWidth=1.5;fontFamily=Segoe UI;fontSize=15;fontColor=#2B3A4A;align=center;verticalAlign=middle;spacingLeft=10;spacingRight=10;" vertex="1" parent="oc">
           <mxGeometry x="16" y="40" width="185" height="124" as="geometry"/>

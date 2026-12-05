@@ -10,7 +10,7 @@ param workspaceName string
 @maxValue(730)
 param tableRetentionInDays int
 
-@description('Retention for FoundryTokenMetrics_CL, FoundryDeployments_CL and FoundryClaudeBilledUsage_CL, in days.')
+@description('Retention for FoundryTokenMetrics_CL, FoundryDeployments_CL, FoundryClaudeBilledUsage_CL and FoundryClaudeRates_CL, in days.')
 @minValue(30)
 @maxValue(730)
 param historyRetentionInDays int
@@ -29,6 +29,9 @@ param deploymentColumns array
 
 @description('Columns of FoundryClaudeBilledUsage_CL.')
 param claudeBilledColumns array
+
+@description('Columns of FoundryClaudeRates_CL.')
+param claudeRatesColumns array
 
 resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
   name: workspaceName
@@ -100,6 +103,20 @@ resource claudeBilledTable 'Microsoft.OperationalInsights/workspaces/tables@2023
       name: 'FoundryClaudeBilledUsage_CL'
       description: 'Claude billed quantity and cost per day, resource, deployment, model and usage type, copied from Cost Management.'
       columns: claudeBilledColumns
+    }
+  }
+}
+
+resource claudeRatesTable 'Microsoft.OperationalInsights/workspaces/tables@2023-09-01' = {
+  parent: workspace
+  name: 'FoundryClaudeRates_CL'
+  properties: {
+    plan: 'Analytics'
+    retentionInDays: historyRetentionInDays
+    schema: {
+      name: 'FoundryClaudeRates_CL'
+      description: 'Anthropic\'s Claude list rates, as the copy job read them from Anthropic\'s pricing page on each run.'
+      columns: claudeRatesColumns
     }
   }
 }
