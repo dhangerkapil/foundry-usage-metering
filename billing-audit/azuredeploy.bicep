@@ -305,6 +305,7 @@ module dailyCopy 'modules/automation-copy.bicep' = {
     copyHourUtc: copyHourUtc
     deploymentTime: deploymentTime
     auditResourceGroupId: resourceGroup().id
+    dailyJobScheduleSeed: useExistingAutomation ? audit.outputs.dataCollectionRuleImmutableId : ''
   }
   dependsOn: [
     costReader

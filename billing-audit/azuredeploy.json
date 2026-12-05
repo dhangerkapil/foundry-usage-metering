@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "11667884780231410677"
+      "templateHash": "7608287057915313419"
     }
   },
   "parameters": {
@@ -21544,7 +21544,8 @@
           },
           "auditResourceGroupId": {
             "value": "[resourceGroup().id]"
-          }
+          },
+          "dailyJobScheduleSeed": "[if(variables('useExistingAutomation'), createObject('value', reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.dataCollectionRuleImmutableId.value), createObject('value', ''))]"
         },
         "template": {
           "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
@@ -21553,7 +21554,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "15721031410791111391"
+              "templateHash": "6700188372402581934"
             }
           },
           "parameters": {
@@ -21606,6 +21607,13 @@
               "type": "string",
               "metadata": {
                 "description": "Resource ID of the audit's resource group. The runbook's description records it, so the Deploy to Azure form can tell which audit an account already runs: one account runs one audit."
+              }
+            },
+            "dailyJobScheduleSeed": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Added to the name of the daily job schedule when not empty. Azure Automation doesn't reuse the ID of a deleted job schedule, so in an existing account, where an audit can be removed and added again, azuredeploy.bicep passes the data collection rule's immutable ID: an audit added again, with a new rule, gets a new job schedule. A new account keeps the name earlier versions gave it, so deploying again over them doesn't add a second daily copy."
               }
             }
           },
@@ -21662,7 +21670,7 @@
             {
               "type": "Microsoft.Automation/automationAccounts/jobSchedules",
               "apiVersion": "2024-10-23",
-              "name": "[format('{0}/{1}', parameters('automationAccountName'), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), 'foundry-billing-audit-daily', 'Copy-FoundryBilledUsage'))]",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), if(empty(parameters('dailyJobScheduleSeed')), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), 'foundry-billing-audit-daily', 'Copy-FoundryBilledUsage'), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), 'foundry-billing-audit-daily', 'Copy-FoundryBilledUsage', parameters('dailyJobScheduleSeed'))))]",
               "properties": {
                 "runbook": {
                   "name": "Copy-FoundryBilledUsage"
