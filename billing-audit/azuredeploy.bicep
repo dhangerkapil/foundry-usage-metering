@@ -4,8 +4,10 @@
 // Deploys into the resource group you choose:
 //   - main.bicep: the audit workspace, or the tables in an existing one; the six tables; the data collection rule; and,
 //     unless Views is Grafana, the workbook with its subscriptions, workspaces and Foundry resources filled in
-//   - an Automation account whose system-assigned managed identity runs Copy-FoundryBilledUsage.ps1, on a PowerShell 7.6
-//     runtime environment, every day and once about an hour after each deployment
+//   - a new Automation account, or none when you choose an existing one in any resource group or subscription; and
+//     modules/automation-copy.bicep in the account's resource group: a PowerShell 7.6 runtime environment and the runbook
+//     that runs Copy-FoundryBilledUsage.ps1 as the account's system-assigned managed identity, every day and once about
+//     an hour after each deployment
 //   - unless Views is Workbook, the two dashboards for Azure Monitor dashboards with Grafana
 // and gives the copy identity only what the copy needs:
 //   - Monitoring Metrics Publisher on the data collection rule, to write the rows
@@ -14,7 +16,7 @@
 //
 // See docs/billing-audit-implementation-guide.md.
 
-@description('Region of the Automation account and the dashboards. The data collection rule and the workbook go in the audit workspace\'s region.')
+@description('Region of a new Automation account and of the dashboards. The data collection rule and the workbook go in the audit workspace\'s region.')
 param location string = resourceGroup().location
 
 @description('How to read the audit: the Azure Monitor workbook, the two dashboards with Grafana, or both. Each option deploys the tables and the daily copy.')
@@ -46,8 +48,11 @@ param copyHourUtc int = 6
 @description('Object IDs of other service principals that upload rows, for example your API gateway\'s managed identity. Each gets Monitoring Metrics Publisher on the data collection rule.')
 param otherUploaderObjectIds array = []
 
-@description('Name of the Automation account that runs the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group.')
+@description('Name of a new Automation account to run the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group. Ignored when existingAutomationAccountResourceId is set.')
 param automationAccountName string = 'aa-foundry-billing-audit-${uniqueString(resourceGroup().id)}'
+
+@description('Resource ID of an existing Automation account to run the daily copy instead, in any resource group or subscription of this tenant. It needs a system-assigned managed identity, which gets the copy\'s roles, and public network access for cloud jobs. The deployment adds a runtime environment, the runbook and two schedules to it, and changes nothing else on the account.')
+param existingAutomationAccountResourceId string = ''
 
 @description('Name of the data collection rule. Keep it when you deploy again: the daily copy\'s schedule keeps the rule it was created with.')
 param dataCollectionRuleName string = 'dcr-foundry-billing-audit'
@@ -92,6 +97,13 @@ var dataLocation = empty(existingWorkspaceResourceId)
 var logsWorkspaces = empty(logsWorkspaceResourceIds) ? [workspaceId] : logsWorkspaceResourceIds
 var automationTags = union(tags, tagsByResource[?'Microsoft.Automation/automationAccounts'] ?? {})
 var dashboardTags = union(tags, tagsByResource[?'Microsoft.Dashboard/dashboards'] ?? {})
+
+// The daily copy runs in a new Automation account, or in an existing one in any resource group or subscription.
+var useExistingAutomation = !empty(existingAutomationAccountResourceId)
+var existingAutomationSegments = split(existingAutomationAccountResourceId, '/')
+var automationSubscriptionId = useExistingAutomation ? existingAutomationSegments[2] : subscription().subscriptionId
+var automationResourceGroupName = useExistingAutomation ? existingAutomationSegments[4] : resourceGroup().name
+var automationName = useExistingAutomation ? last(existingAutomationSegments) : automationAccountName
 
 // Automation downloads a runbook again only when its link changes, so each deployment gives the link its own query string.
 var templateUri = deployment().properties.?templateLink.?uri ?? ''
@@ -203,7 +215,7 @@ var auditDashboard = shallowMerge([
   }
 ])
 
-resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' = {
+resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' = if (!useExistingAutomation) {
   name: automationAccountName
   location: location
   tags: automationTags
@@ -219,6 +231,18 @@ resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' = {
   }
 }
 
+resource existingAutomation 'Microsoft.Automation/automationAccounts@2024-10-23' existing = if (useExistingAutomation) {
+  name: automationName
+  scope: resourceGroup(automationSubscriptionId, automationResourceGroupName)
+}
+
+// The copy runs as the account's system-assigned managed identity.
+#disable-next-line BCP318
+var copyPrincipalId = useExistingAutomation ? existingAutomation.identity.principalId : automation.identity.principalId
+#disable-next-line BCP318
+var automationLocation = useExistingAutomation ? existingAutomation.location : location
+var automationId = resourceId(automationSubscriptionId, automationResourceGroupName, 'Microsoft.Automation/automationAccounts', automationName)
+
 module audit 'main.bicep' = {
   name: 'foundry-billing-audit-${uniqueString(resourceGroup().id)}'
   params: {
@@ -228,7 +252,7 @@ module audit 'main.bicep' = {
     existingWorkspaceResourceId: existingWorkspaceResourceId
     dataCollectionRuleName: dataCollectionRuleName
     uploaders: concat(
-      [{ objectId: automation.identity.principalId, principalType: 'ServicePrincipal' }],
+      [{ objectId: copyPrincipalId, principalType: 'ServicePrincipal' }],
       map(otherUploaderObjectIds, id => { objectId: id, principalType: 'ServicePrincipal' })
     )
     workbookDisplayName: workbookDisplayName
@@ -245,7 +269,7 @@ module costReader 'modules/subscription-role.bicep' = [
     name: 'foundry-billing-audit-cost-reader-${uniqueString(sub, resourceGroup().id, resourceGroup().location)}'
     scope: subscription(sub)
     params: {
-      principalId: automation.identity.principalId
+      principalId: copyPrincipalId
       roleDefinitionId: costManagementReaderRoleId
     }
   }
@@ -257,112 +281,29 @@ module monitoringReader 'modules/foundry-role.bicep' = [
     scope: resourceGroup(split(id, '/')[2], split(id, '/')[4])
     params: {
       accountName: last(split(id, '/'))
-      principalId: automation.identity.principalId
+      principalId: copyPrincipalId
       roleDefinitionId: monitoringReaderRoleId
     }
   }
 ]
 
-// Bicep ships no type definitions for runtime environments yet, so it would warn BCP081.
-#disable-next-line BCP081
-resource runtime 'Microsoft.Automation/automationAccounts/runtimeEnvironments@2024-10-23' = {
-  parent: automation
-  name: 'PowerShell-76'
-  location: location
-  tags: automationTags
-  properties: {
-    runtime: {
-      language: 'PowerShell'
-      version: '7.6'
+// The runtime environment, the runbook and the schedules, in the account's resource group. They wait for the roles, so a
+// deployment that can't give them doesn't leave a schedule behind that would fail every day.
+module dailyCopy 'modules/automation-copy.bicep' = {
+  name: 'foundry-billing-audit-copy-${uniqueString(resourceGroup().id)}'
+  scope: resourceGroup(automationSubscriptionId, automationResourceGroupName)
+  params: {
+    automationAccountName: automationName
+    location: automationLocation
+    tags: automationTags
+    scriptUri: scriptUri
+    jobParameters: {
+      SubscriptionId: '*'
+      DataCollectionRuleImmutableId: audit.outputs.dataCollectionRuleImmutableId
+      LogsIngestionEndpoint: audit.outputs.logsIngestionEndpoint
     }
-    defaultPackages: {}
-  }
-}
-
-resource runbook 'Microsoft.Automation/automationAccounts/runbooks@2024-10-23' = {
-  parent: automation
-  name: 'Copy-FoundryBilledUsage'
-  location: location
-  tags: automationTags
-  properties: {
-    description: 'Copies billed usage, Claude\'s billed CCU, token metrics, deployments and Anthropic\'s list rates into the audit workspace.'
-    runbookType: 'PowerShell'
-    runtimeEnvironment: runtime.name
-    publishContentLink: {
-      uri: scriptUri
-    }
-    logProgress: false
-    logVerbose: false
-  }
-}
-
-// Automation keeps a job schedule's parameters as first created, even when a deployment sends others, so these
-// parameters stay the same from one deployment to the next: what the copy reads follows the identity's roles. A
-// schedule's start time does follow each deployment.
-var jobParameters = {
-  SubscriptionId: '*'
-  DataCollectionRuleImmutableId: audit.outputs.dataCollectionRuleImmutableId
-  LogsIngestionEndpoint: audit.outputs.logsIngestionEndpoint
-}
-
-resource daily 'Microsoft.Automation/automationAccounts/schedules@2024-10-23' = {
-  parent: automation
-  name: 'foundry-billing-audit-daily'
-  properties: {
-    description: 'Runs Copy-FoundryBilledUsage every day.'
-    frequency: 'Day'
-    interval: 1
-    startTime: dateTimeAdd('${substring(deploymentTime, 0, 10)}T00:00:00Z', 'P1DT${copyHourUtc}H')
-    timeZone: 'UTC'
-  }
-}
-
-resource dailyJob 'Microsoft.Automation/automationAccounts/jobSchedules@2024-10-23' = {
-  parent: automation
-  name: guid(automation.id, daily.name, runbook.name)
-  properties: {
-    runbook: {
-      name: runbook.name
-    }
-    schedule: {
-      name: daily.name
-    }
-    parameters: jobParameters
-  }
-  dependsOn: [
-    costReader
-    monitoringReader
-  ]
-}
-
-// One copy an hour after each deployment, once the new role assignments apply. Each deployment adds its own one-time
-// schedule; Automation marks it expired after it runs.
-var firstCopyName = 'foundry-billing-audit-first-copy-${uniqueString(deploymentTime)}'
-var firstCopyUtc = dateTimeAdd(deploymentTime, 'PT1H')
-
-resource firstCopy 'Microsoft.Automation/automationAccounts/schedules@2024-10-23' = {
-  parent: automation
-  #disable-next-line use-stable-resource-identifiers
-  name: firstCopyName
-  properties: {
-    description: 'Runs Copy-FoundryBilledUsage once, an hour after a deployment.'
-    frequency: 'OneTime'
-    startTime: firstCopyUtc
-    timeZone: 'UTC'
-  }
-}
-
-resource firstCopyJob 'Microsoft.Automation/automationAccounts/jobSchedules@2024-10-23' = {
-  parent: automation
-  name: guid(automation.id, firstCopy.name, runbook.name)
-  properties: {
-    runbook: {
-      name: runbook.name
-    }
-    schedule: {
-      name: firstCopy.name
-    }
-    parameters: jobParameters
+    copyHourUtc: copyHourUtc
+    deploymentTime: deploymentTime
   }
   dependsOn: [
     costReader
@@ -396,8 +337,8 @@ output workbookUrl string = deployWorkbook ? 'https://portal.azure.com/#@${tenan
 output auditDashboardUrl string = deployGrafana ? auditDashboardUrl : ''
 output claudeDashboardUrl string = deployGrafana ? claudeDashboardUrl : ''
 output auditWorkspaceResourceId string = audit.outputs.workspaceResourceId
-output automationAccountResourceId string = automation.id
-output copyIdentityPrincipalId string = automation.identity.principalId
-output firstCopyUtc string = firstCopyUtc
+output automationAccountResourceId string = automationId
+output copyIdentityPrincipalId string = copyPrincipalId
+output firstCopyUtc string = dailyCopy.outputs.firstCopyUtc
 output dataCollectionRuleImmutableId string = audit.outputs.dataCollectionRuleImmutableId
 output logsIngestionEndpoint string = audit.outputs.logsIngestionEndpoint

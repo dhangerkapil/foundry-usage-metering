@@ -6,10 +6,10 @@
     "config": {
       "isWizard": false,
       "basics": {
-        "description": "**Foundry billing audit.** Checks what Microsoft Foundry bills against what was used: Azure OpenAI and the other models billed in tokens, per request, and Claude, billed in Claude Consumption Units (CCU), per model and day. This deploys the audit tables, a daily copy of the bill, token metrics and Anthropic's list rates, and the workbook, the dashboards with Grafana, or both. [What it deploys](https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md)",
+        "description": "**Foundry billing audit.** Checks what Microsoft Foundry bills against what was used: Azure OpenAI and the other models billed in tokens, per request, and Claude, billed in Claude Consumption Units (CCU), per model and day. This deploys the audit tables, a daily copy of the bill, token metrics and Anthropic's list rates, and the workbook, the dashboards with Grafana, or both. Before you start, check the [prerequisites](https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#1-check-the-prerequisites) and [your roles](https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#2-check-your-roles).",
         "location": {
           "label": "Region",
-          "toolTip": "Region of the Automation account and the dashboards. The data collection rule and the workbook go in the audit workspace's region.",
+          "toolTip": "Region of a new Automation account, a new workspace and the dashboards. The data collection rule and the workbook go in the audit workspace's region.",
           "resourceTypes": [
             "Microsoft.Automation/automationAccounts",
             "Microsoft.Dashboard/dashboards",
@@ -25,10 +25,72 @@
         "type": "Microsoft.Common.InfoBox",
         "visible": true,
         "options": {
-          "style": "Info",
-          "text": "You need Owner on this subscription and on each subscription with a Foundry resource you select, or Contributor plus Role Based Access Control Administrator there. The deployment gives the daily copy's managed identity three roles: Monitoring Metrics Publisher on the data collection rule, Cost Management Reader on those subscriptions, and Monitoring Reader on each selected Foundry resource. With an existing workspace in another resource group, you also need Contributor on that resource group. Select this box for details.",
-          "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#roles-you-need"
+          "icon": "Info",
+          "text": "Roles you need: Owner on this subscription, or Contributor plus Role Based Access Control Administrator. You need the same on each other subscription with a Foundry resource you select, and Contributor on the resource group of an existing workspace or Automation account in another subscription. The deployment gives the daily copy's managed identity three roles: Monitoring Metrics Publisher, Cost Management Reader and Monitoring Reader. If your Role Based Access Control Administrator assignment has a condition, it must allow those three. Select this box for the full list.",
+          "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#2-check-your-roles"
         }
+      },
+      {
+        "name": "accessApi",
+        "type": "Microsoft.Solutions.ArmApiControl",
+        "request": {
+          "method": "GET",
+          "path": "[concat(subscription().id, '/providers/Microsoft.Authorization/permissions?api-version=2022-04-01')]"
+        }
+      },
+      {
+        "name": "accessPending",
+        "type": "Microsoft.Common.Section",
+        "label": "Access check",
+        "visible": "[empty(basics('accessApi'))]",
+        "elements": [
+          {
+            "name": "checking",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": true,
+            "options": {
+              "icon": "None",
+              "text": "Checking your roles on this subscription. If this message stays, check them in the portal: open the subscription, then Access control (IAM) > View my access.",
+              "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#how-to-check"
+            }
+          }
+        ]
+      },
+      {
+        "name": "accessPassed",
+        "type": "Microsoft.Common.Section",
+        "label": "Access check",
+        "visible": "[and(not(empty(basics('accessApi'))), greater(length(filter(coalesce(coalesce(basics('accessApi'), parse('{\"value\":[]}')).value, parse('[]')), (p) => contains(coalesce(p.actions, parse('[]')), '*'))), 0), greater(length(filter(coalesce(coalesce(basics('accessApi'), parse('{\"value\":[]}')).value, parse('[]')), (p) => and(or(contains(coalesce(p.actions, parse('[]')), '*'), contains(coalesce(p.actions, parse('[]')), 'Microsoft.Authorization/*'), contains(coalesce(p.actions, parse('[]')), 'Microsoft.Authorization/roleAssignments/*'), contains(coalesce(p.actions, parse('[]')), 'Microsoft.Authorization/roleAssignments/write')), not(or(contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/*/Write'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/*/write'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/*'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/roleAssignments/*'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/roleAssignments/write')))))), 0))]",
+        "elements": [
+          {
+            "name": "passed",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": true,
+            "options": {
+              "icon": "Info",
+              "text": "Passed: your roles on this subscription let you create resources and assign roles. This checks only this subscription; the Foundry resources tab tells you when you select resources in others.",
+              "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#how-to-check"
+            }
+          }
+        ]
+      },
+      {
+        "name": "accessFailed",
+        "type": "Microsoft.Common.Section",
+        "label": "Access check",
+        "visible": "[and(not(empty(basics('accessApi'))), not(and(greater(length(filter(coalesce(coalesce(basics('accessApi'), parse('{\"value\":[]}')).value, parse('[]')), (p) => contains(coalesce(p.actions, parse('[]')), '*'))), 0), greater(length(filter(coalesce(coalesce(basics('accessApi'), parse('{\"value\":[]}')).value, parse('[]')), (p) => and(or(contains(coalesce(p.actions, parse('[]')), '*'), contains(coalesce(p.actions, parse('[]')), 'Microsoft.Authorization/*'), contains(coalesce(p.actions, parse('[]')), 'Microsoft.Authorization/roleAssignments/*'), contains(coalesce(p.actions, parse('[]')), 'Microsoft.Authorization/roleAssignments/write')), not(or(contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/*/Write'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/*/write'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/*'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/roleAssignments/*'), contains(coalesce(p.notActions, parse('[]')), 'Microsoft.Authorization/roleAssignments/write')))))), 0))))]",
+        "elements": [
+          {
+            "name": "failed",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": true,
+            "options": {
+              "icon": "Warning",
+              "text": "[if(not(greater(length(filter(coalesce(coalesce(basics('accessApi'), parse('{\"value\":[]}')).value, parse('[]')), (p) => contains(coalesce(p.actions, parse('[]')), '*'))), 0)), 'None of your roles on this subscription gives full write access, as Owner and Contributor do, so the deployment will likely fail. Ask for Owner, or Contributor plus Role Based Access Control Administrator. If a role is eligible in Privileged Identity Management, activate it, then open this form again.', 'You can create resources on this subscription, but none of your roles lets you assign roles, so the deployment will fail when it gives the managed identity of the daily copy its roles. Ask for Role Based Access Control Administrator, or Owner, on this subscription. If a role is eligible in Privileged Identity Management, activate it, then open this form again.')]",
+              "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#how-to-check"
+            }
+          }
+        ]
       },
       {
         "name": "views",
@@ -85,7 +147,7 @@
             "name": "foundryResources",
             "type": "Microsoft.Common.DropDown",
             "label": "Foundry resources to audit",
-            "toolTip": "Foundry resources (kinds AIServices and OpenAI) you can read in this tenant, in any subscription and region. The daily copy gets Monitoring Reader on each one you select.",
+            "toolTip": "Existing Foundry resources (kinds AIServices and OpenAI) you can read in this tenant, in any subscription and region. The daily copy gets Monitoring Reader on each one you select.",
             "multiselect": true,
             "selectAll": true,
             "filter": true,
@@ -102,8 +164,18 @@
             "type": "Microsoft.Common.InfoBox",
             "visible": true,
             "options": {
-              "style": "Info",
-              "text": "Each subscription with a selected resource gets its bill copied every day. To add resources later, deploy again with the new selection."
+              "icon": "Info",
+              "text": "The audit reads these resources and changes nothing on them apart from the daily copy's Monitoring Reader role. Each subscription with a selected resource gets its bill copied every day. To add resources later, deploy again with the new selection."
+            }
+          },
+          {
+            "name": "otherSubscriptions",
+            "type": "Microsoft.Common.InfoBox",
+            "visible": "[greater(length(filter(coalesce(steps('foundry').foundryResources, parse('[]')), (r) => not(startsWith(toLower(r), toLower(concat(subscription().id, '/')))))), 0)]",
+            "options": {
+              "icon": "Warning",
+              "text": "Some selected resources are in another subscription than the one on Basics. On each of those subscriptions you also need Owner, or Contributor plus Role Based Access Control Administrator: the deployment gives the daily copy's managed identity Cost Management Reader on the subscription and Monitoring Reader on each resource. The access check on Basics covers only its own subscription.",
+              "uri": "https://github.com/dhangerkapil/foundry-usage-metering/blob/main/docs/billing-audit-implementation-guide.md#2-check-your-roles"
             }
           }
         ]
@@ -117,61 +189,100 @@
             "name": "workspaceMode",
             "type": "Microsoft.Common.OptionsGroup",
             "label": "Audit workspace",
-            "defaultValue": "Create a new workspace",
-            "toolTip": "The Log Analytics workspace for the six audit tables. An existing workspace keeps its settings; the deployment only adds the tables.",
+            "defaultValue": "Use an existing workspace",
+            "toolTip": "The Log Analytics workspace that holds the six audit tables. An existing workspace keeps its settings: the deployment only adds the tables.",
             "constraints": {
               "required": true,
               "allowedValues": [
                 {
-                  "label": "Create a new workspace",
-                  "value": "new"
-                },
-                {
                   "label": "Use an existing workspace",
                   "value": "existing"
+                },
+                {
+                  "label": "Create a new workspace",
+                  "value": "new"
                 }
               ]
             },
             "visible": true
           },
           {
-            "name": "workspaceName",
-            "type": "Microsoft.Common.TextBox",
-            "label": "Workspace name",
-            "defaultValue": "law-foundry-billing-audit",
-            "toolTip": "Created in this resource group and region.",
-            "constraints": {
-              "required": true,
-              "regex": "^[A-Za-z0-9][A-Za-z0-9-]{2,61}[A-Za-z0-9]$",
-              "validationMessage": "4 to 63 letters, digits and hyphens, starting and ending with a letter or digit."
-            },
-            "visible": "[equals(steps('audit').workspaceMode, 'new')]"
-          },
-          {
-            "name": "existingWorkspace",
-            "type": "Microsoft.Solutions.ResourceSelector",
-            "label": "Existing workspace",
-            "resourceType": "Microsoft.OperationalInsights/workspaces",
-            "options": {
-              "filter": {
-                "subscription": "all",
-                "location": "all"
+            "name": "workspacesApi",
+            "type": "Microsoft.Solutions.ArmApiControl",
+            "request": {
+              "method": "POST",
+              "path": "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01",
+              "body": {
+                "query": "resources | where type =~ 'microsoft.operationalinsights/workspaces' | join kind=leftouter (resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId, subscriptionName = name) on subscriptionId | project id, name, resourceGroup, location, subscription = replace_string(replace_string(coalesce(subscriptionName, subscriptionId), @'\\', ''), '\"', '') | order by name asc",
+                "options": {
+                  "$top": 1000,
+                  "resultFormat": "objectArray"
+                }
               }
-            },
-            "visible": "[equals(steps('audit').workspaceMode, 'existing')]",
-            "constraints": {
-              "required": true
-            },
-            "toolTip": "A Log Analytics workspace in any subscription and region of this tenant."
+            }
           },
           {
-            "name": "existingInfo",
-            "type": "Microsoft.Common.InfoBox",
+            "name": "existingSection",
+            "type": "Microsoft.Common.Section",
+            "label": "Existing workspace",
             "visible": "[equals(steps('audit').workspaceMode, 'existing')]",
-            "options": {
-              "style": "Info",
-              "text": "The tables are added to this workspace, and its settings aren't changed. The data collection rule and the workbook go in the workspace's region."
-            }
+            "elements": [
+              {
+                "name": "existingWorkspace",
+                "type": "Microsoft.Common.DropDown",
+                "label": "Workspace",
+                "placeholder": "Select a workspace",
+                "toolTip": "Log Analytics workspaces you can read in this tenant, in any subscription and region. It can be a workspace that already receives Foundry's logs.",
+                "multiselect": false,
+                "filter": true,
+                "filterPlaceholder": "Filter by name, resource group, region or subscription",
+                "multiLine": true,
+                "constraints": {
+                  "allowedValues": "[map(steps('audit').workspacesApi.data, (item) => parse(concat('{\"label\":\"', item.name, '\",\"description\":\"', item.resourceGroup, ' | ', item.location, ' | ', item.subscription, '\",\"value\":\"', item.id, '\"}')))]",
+                  "required": true
+                },
+                "visible": true
+              },
+              {
+                "name": "existingInfo",
+                "type": "Microsoft.Common.InfoBox",
+                "visible": true,
+                "options": {
+                  "icon": "Info",
+                  "text": "The deployment adds the six audit tables to this workspace and changes none of its settings. The data collection rule and the workbook go in this resource group, in the workspace's region. For a workspace in another subscription, you also need Contributor or Log Analytics Contributor on its resource group."
+                }
+              }
+            ]
+          },
+          {
+            "name": "newSection",
+            "type": "Microsoft.Common.Section",
+            "label": "New workspace",
+            "visible": "[equals(steps('audit').workspaceMode, 'new')]",
+            "elements": [
+              {
+                "name": "workspaceName",
+                "type": "Microsoft.Common.TextBox",
+                "label": "Workspace name",
+                "defaultValue": "law-foundry-billing-audit",
+                "toolTip": "Created in this resource group, in the region on Basics.",
+                "constraints": {
+                  "required": true,
+                  "regex": "^[A-Za-z0-9][A-Za-z0-9-]{2,61}[A-Za-z0-9]$",
+                  "validationMessage": "4 to 63 letters, digits and hyphens, starting and ending with a letter or digit."
+                },
+                "visible": true
+              },
+              {
+                "name": "newInfo",
+                "type": "Microsoft.Common.InfoBox",
+                "visible": true,
+                "options": {
+                  "icon": "Info",
+                  "text": "A new workspace in this resource group, in the region on Basics. The data collection rule and the workbook go in the same region."
+                }
+              }
+            ]
           }
         ]
       },
@@ -185,8 +296,9 @@
             "type": "Microsoft.Common.InfoBox",
             "visible": true,
             "options": {
-              "style": "Info",
-              "text": "The request-level audit (Azure OpenAI and the other models billed in tokens) compares each request in Foundry's diagnostic logs with the bill. Choose the workspaces that receive those logs: on each Foundry resource, open Monitoring > Diagnostic settings. The Claude (CCU) audit doesn't need them. You can leave this empty and choose them later in the workbook or dashboard."
+              "icon": "Info",
+              "text": "The request-level audit (Azure OpenAI and the other models billed in tokens) compares each request in Foundry's diagnostic logs with the bill. It needs a diagnostic setting on each Foundry resource that sends Azure OpenAI Request Usage and Request and Response Logs to a Log Analytics workspace; logs can take up to two hours to appear. Choose those workspaces here. The Claude (CCU) audit doesn't need them. You can leave this empty and choose them later in the workbook or dashboard. Select this box for Microsoft's steps.",
+              "uri": "https://learn.microsoft.com/azure/foundry/how-to/diagnostic-logging"
             }
           },
           {
@@ -208,7 +320,7 @@
             "name": "logsWorkspaces",
             "type": "Microsoft.Common.DropDown",
             "label": "Workspaces with Foundry's logs (optional)",
-            "toolTip": "Workspaces that receive the AzureOpenAIRequestUsage logs of the selected Foundry resources.",
+            "toolTip": "Existing workspaces that receive the AzureOpenAIRequestUsage and RequestResponse logs of the selected Foundry resources. The audit only reads them.",
             "multiselect": true,
             "selectAll": false,
             "filter": true,
@@ -232,8 +344,94 @@
             "type": "Microsoft.Common.InfoBox",
             "visible": true,
             "options": {
-              "style": "Info",
-              "text": "An Automation account runs Copy-FoundryBilledUsage.ps1 every day as its managed identity: Cost Management's billed usage, Claude's billed CCU, Azure Monitor's token metrics, the deployments, and Anthropic's list rates from its pricing page (outbound HTTPS). The first copy runs about an hour after the deployment, once the new roles apply."
+              "icon": "Info",
+              "text": "An Automation account runs Copy-FoundryBilledUsage.ps1 every day as its system-assigned managed identity: Cost Management's billed usage, Claude's billed CCU, Azure Monitor's token metrics, the deployments, and Anthropic's list rates from its pricing page (outbound HTTPS). The first copy runs about an hour after the deployment, once the new roles apply."
+            }
+          },
+          {
+            "name": "automationMode",
+            "type": "Microsoft.Common.OptionsGroup",
+            "label": "Automation account",
+            "defaultValue": "Create a new Automation account",
+            "toolTip": "The copy runs as the account's system-assigned managed identity, which gets the copy's three roles. A new account keeps those roles away from other runbooks.",
+            "constraints": {
+              "required": true,
+              "allowedValues": [
+                {
+                  "label": "Create a new Automation account",
+                  "value": "new"
+                },
+                {
+                  "label": "Use an existing Automation account",
+                  "value": "existing"
+                }
+              ]
+            },
+            "visible": true
+          },
+          {
+            "name": "newAutomationSection",
+            "type": "Microsoft.Common.Section",
+            "label": "New Automation account",
+            "visible": "[equals(steps('copy').automationMode, 'new')]",
+            "elements": [
+              {
+                "name": "newAutomationInfo",
+                "type": "Microsoft.Common.InfoBox",
+                "visible": true,
+                "options": {
+                  "icon": "Info",
+                  "text": "A new Automation account in this resource group, in the region on Basics, with a system-assigned managed identity and local authentication off. Only the audit's runbook runs there, so only it can use the identity's roles."
+                }
+              }
+            ]
+          },
+          {
+            "name": "existingAutomationSection",
+            "type": "Microsoft.Common.Section",
+            "label": "Existing Automation account",
+            "visible": "[equals(steps('copy').automationMode, 'existing')]",
+            "elements": [
+              {
+                "name": "existingAutomation",
+                "type": "Microsoft.Common.DropDown",
+                "label": "Automation account",
+                "placeholder": "Select an Automation account",
+                "toolTip": "Automation accounts you can read in this tenant that have a system-assigned managed identity and public network access, which cloud jobs need. Accounts in Brazil Southeast aren't listed: runtime environments aren't available there.",
+                "multiselect": false,
+                "filter": true,
+                "filterPlaceholder": "Filter by name, resource group, region or subscription",
+                "multiLine": true,
+                "constraints": {
+                  "allowedValues": "[map(steps('copy').automationApi.data, (item) => parse(concat('{\"label\":\"', item.name, '\",\"description\":\"', item.resourceGroup, ' | ', item.location, ' | ', item.subscription, '\",\"value\":\"', item.id, '\"}')))]",
+                  "required": true
+                },
+                "visible": true
+              },
+              {
+                "name": "existingAutomationInfo",
+                "type": "Microsoft.Common.InfoBox",
+                "visible": true,
+                "options": {
+                  "icon": "Warning",
+                  "text": "The account's system-assigned managed identity runs the copy and gets its three roles. Every runbook in the account can use that identity, so each could also read your bills and your Foundry resources' metrics: choose an account that runs only runbooks you trust. The deployment adds the runtime environment PowerShell-76-billing-audit, the runbook Copy-FoundryBilledUsage and two schedules, and changes nothing else on the account. For an account in another subscription, you also need Contributor or Automation Contributor on its resource group."
+                }
+              }
+            ]
+          },
+          {
+            "name": "automationApi",
+            "type": "Microsoft.Solutions.ArmApiControl",
+            "request": {
+              "method": "POST",
+              "path": "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01",
+              "body": {
+                "query": "resources | where type =~ 'microsoft.automation/automationaccounts' | where tostring(identity.type) contains 'SystemAssigned' | where tostring(properties.publicNetworkAccess) != 'false' | where location !~ 'brazilsoutheast' | join kind=leftouter (resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId, subscriptionName = name) on subscriptionId | project id, name, resourceGroup, location, subscription = replace_string(replace_string(coalesce(subscriptionName, subscriptionId), @'\\', ''), '\"', '') | order by name asc",
+                "options": {
+                  "$top": 1000,
+                  "resultFormat": "objectArray"
+                }
+              }
             }
           },
           {
@@ -384,8 +582,9 @@
       "views": "[basics('views')]",
       "foundryResourceIds": "[steps('foundry').foundryResources]",
       "logsWorkspaceResourceIds": "[if(empty(steps('logs').logsWorkspaces), parse('[]'), steps('logs').logsWorkspaces)]",
-      "workspaceName": "[steps('audit').workspaceName]",
-      "existingWorkspaceResourceId": "[if(equals(steps('audit').workspaceMode, 'existing'), steps('audit').existingWorkspace.id, '')]",
+      "workspaceName": "[steps('audit').newSection.workspaceName]",
+      "existingWorkspaceResourceId": "[if(equals(steps('audit').workspaceMode, 'existing'), steps('audit').existingSection.existingWorkspace, '')]",
+      "existingAutomationAccountResourceId": "[if(equals(steps('copy').automationMode, 'existing'), steps('copy').existingAutomationSection.existingAutomation, '')]",
       "copyHourUtc": "[steps('copy').copyHour]",
       "otherUploaderObjectIds": "[if(empty(steps('copy').uploaders), parse('[]'), split(replace(steps('copy').uploaders, ' ', ''), ','))]",
       "tagsByResource": "[steps('tags').tagsByResource]"
