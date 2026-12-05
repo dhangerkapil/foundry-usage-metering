@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "8974012094015029"
+      "templateHash": "11667884780231410677"
     }
   },
   "parameters": {
@@ -83,7 +83,7 @@
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "Resource ID of an existing Automation account to run the daily copy instead, in any resource group or subscription of this tenant. It needs a system-assigned managed identity, which gets the copy's roles, and public network access for cloud jobs. The deployment adds a runtime environment, the runbook and two schedules to it, and changes nothing else on the account."
+        "description": "Resource ID of an existing Automation account to run the daily copy instead, in any resource group or subscription of this tenant. It needs a system-assigned managed identity, which gets the copy's roles, and public network access for cloud jobs. The deployment adds a runtime environment, the runbook and two schedules to it, and changes nothing else on the account. Use an account for one audit only: the copy reads everything the identity can see."
       }
     },
     "dataCollectionRuleName": {
@@ -21541,6 +21541,9 @@
           },
           "deploymentTime": {
             "value": "[parameters('deploymentTime')]"
+          },
+          "auditResourceGroupId": {
+            "value": "[resourceGroup().id]"
           }
         },
         "template": {
@@ -21550,7 +21553,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "17263351381355376675"
+              "templateHash": "15721031410791111391"
             }
           },
           "parameters": {
@@ -21598,6 +21601,12 @@
               "metadata": {
                 "description": "When the deployment started. The daily schedule starts the next day; the one-time copy runs an hour later."
               }
+            },
+            "auditResourceGroupId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the audit's resource group. The runbook's description records it, so the Deploy to Azure form can tell which audit an account already runs: one account runs one audit."
+              }
             }
           },
           "variables": {
@@ -21625,7 +21634,7 @@
               "location": "[parameters('location')]",
               "tags": "[parameters('tags')]",
               "properties": {
-                "description": "Copies billed usage, Claude's billed CCU, token metrics, deployments and Anthropic's list rates into the audit workspace.",
+                "description": "[format('Copies billed usage, Claude''s billed CCU, token metrics, deployments and Anthropic''s list rates into the audit workspace. Audit resource group: {0}', toLower(parameters('auditResourceGroupId')))]",
                 "runbookType": "PowerShell",
                 "runtimeEnvironment": "PowerShell-76-billing-audit",
                 "publishContentLink": {

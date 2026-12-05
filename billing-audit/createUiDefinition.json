@@ -397,13 +397,13 @@
                 "type": "Microsoft.Common.DropDown",
                 "label": "Automation account",
                 "placeholder": "Select an Automation account",
-                "toolTip": "Automation accounts you can read in this tenant that have a system-assigned managed identity and public network access, which cloud jobs need. Accounts in Brazil Southeast aren't listed: runtime environments aren't available there.",
+                "toolTip": "Automation accounts you can read in this tenant that have a system-assigned managed identity and public network access, which cloud jobs need, outside Brazil Southeast. Accounts that already run the billing audit of another resource group are not listed: one account runs one audit.",
                 "multiselect": false,
                 "filter": true,
                 "filterPlaceholder": "Filter by name, resource group, region or subscription",
                 "multiLine": true,
                 "constraints": {
-                  "allowedValues": "[map(steps('copy').automationApi.data, (item) => parse(concat('{\"label\":\"', item.name, '\",\"description\":\"', item.resourceGroup, ' | ', item.location, ' | ', item.subscription, '\",\"value\":\"', item.id, '\"}')))]",
+                  "allowedValues": "[map(filter(steps('copy').automationApi.data, (item) => or(empty(item.audit), equals(item.audit, toLower(concat(subscription().id, '/resourceGroups/', resourceGroup().name))))), (item) => parse(concat('{\"label\":\"', item.name, '\",\"description\":\"', item.resourceGroup, ' | ', item.location, ' | ', item.subscription, if(empty(item.audit), '', ' | runs this audit'), '\",\"value\":\"', item.id, '\"}')))]",
                   "required": true
                 },
                 "visible": true
@@ -414,7 +414,7 @@
                 "visible": true,
                 "options": {
                   "icon": "Warning",
-                  "text": "The account's system-assigned managed identity runs the copy and gets its three roles. Every runbook in the account can use that identity, so each could also read your bills and your Foundry resources' metrics: choose an account that runs only runbooks you trust. The deployment adds the runtime environment PowerShell-76-billing-audit, the runbook Copy-FoundryBilledUsage and two schedules, and changes nothing else on the account. For an account in another subscription, you also need Contributor or Automation Contributor on its resource group."
+                  "text": "The account's system-assigned managed identity runs the copy and gets its three roles. Every runbook in the account can use that identity: each could read your bills and your Foundry resources' metrics, and write rows into the audit's tables, which would change what the audit reports. Choose an account that runs only runbooks you trust. One account runs one audit, so accounts that already run the audit of another resource group aren't listed. The deployment adds the runtime environment PowerShell-76-billing-audit, the runbook Copy-FoundryBilledUsage and two schedules, and changes nothing else on the account. For an account in another subscription, you also need Contributor or Automation Contributor on its resource group."
                 }
               }
             ]
@@ -426,7 +426,7 @@
               "method": "POST",
               "path": "/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01",
               "body": {
-                "query": "resources | where type =~ 'microsoft.automation/automationaccounts' | where tostring(identity.type) contains 'SystemAssigned' | where tostring(properties.publicNetworkAccess) != 'false' | where location !~ 'brazilsoutheast' | join kind=leftouter (resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId, subscriptionName = name) on subscriptionId | project id, name, resourceGroup, location, subscription = replace_string(replace_string(coalesce(subscriptionName, subscriptionId), @'\\', ''), '\"', '') | order by name asc",
+                "query": "resources | where type =~ 'microsoft.automation/automationaccounts' | where tostring(identity.type) contains 'SystemAssigned' | where tostring(properties.publicNetworkAccess) != 'false' | where location !~ 'brazilsoutheast' | extend accountKey = tolower(id) | join kind=leftouter (resources | where type =~ 'microsoft.automation/automationaccounts/runbooks' and name =~ 'Copy-FoundryBilledUsage' | project accountKey = tolower(substring(id, 0, indexof(tolower(id), '/runbooks/'))), auditGroup = tolower(extract(@'Audit resource group: (\\S+)', 1, tostring(properties.description))), runsAudit = true) on accountKey | join kind=leftouter (resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId, subscriptionName = name) on subscriptionId | project id, name, resourceGroup, location, subscription = replace_string(replace_string(coalesce(subscriptionName, subscriptionId), @'\\', ''), '\"', ''), audit = iff(runsAudit == true, iff(isempty(auditGroup), 'another', auditGroup), '') | order by name asc",
                 "options": {
                   "$top": 1000,
                   "resultFormat": "objectArray"

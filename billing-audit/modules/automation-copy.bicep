@@ -1,7 +1,8 @@
 // The daily copy in an Automation account, new or existing: its own PowerShell 7.6 runtime environment, the
 // Copy-FoundryBilledUsage runbook, a daily schedule and a one-time copy an hour after each deployment. azuredeploy.bicep
 // deploys it in the account's resource group. It changes nothing else on the account: other runtime environments,
-// runbooks and schedules stay as they are.
+// runbooks and schedules stay as they are. One account runs one audit: the copy reads everything the account's identity
+// can see, so a second audit in the same account would copy the first one's data, and the names below would clash.
 
 @description('Name of the Automation account, in this resource group.')
 param automationAccountName string
@@ -25,6 +26,9 @@ param copyHourUtc int
 
 @description('When the deployment started. The daily schedule starts the next day; the one-time copy runs an hour later.')
 param deploymentTime string
+
+@description('Resource ID of the audit\'s resource group. The runbook\'s description records it, so the Deploy to Azure form can tell which audit an account already runs: one account runs one audit.')
+param auditResourceGroupId string
 
 resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' existing = {
   name: automationAccountName
@@ -53,7 +57,8 @@ resource runbook 'Microsoft.Automation/automationAccounts/runbooks@2024-10-23' =
   location: location
   tags: tags
   properties: {
-    description: 'Copies billed usage, Claude\'s billed CCU, token metrics, deployments and Anthropic\'s list rates into the audit workspace.'
+    // The form reads 'Audit resource group: <id>' from here, so keep it last and without a trailing period.
+    description: 'Copies billed usage, Claude\'s billed CCU, token metrics, deployments and Anthropic\'s list rates into the audit workspace. Audit resource group: ${toLower(auditResourceGroupId)}'
     runbookType: 'PowerShell'
     runtimeEnvironment: runtime.name
     publishContentLink: {

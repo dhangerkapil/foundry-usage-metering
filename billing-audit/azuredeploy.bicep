@@ -51,7 +51,7 @@ param otherUploaderObjectIds array = []
 @description('Name of a new Automation account to run the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group. Ignored when existingAutomationAccountResourceId is set.')
 param automationAccountName string = 'aa-foundry-billing-audit-${uniqueString(resourceGroup().id)}'
 
-@description('Resource ID of an existing Automation account to run the daily copy instead, in any resource group or subscription of this tenant. It needs a system-assigned managed identity, which gets the copy\'s roles, and public network access for cloud jobs. The deployment adds a runtime environment, the runbook and two schedules to it, and changes nothing else on the account.')
+@description('Resource ID of an existing Automation account to run the daily copy instead, in any resource group or subscription of this tenant. It needs a system-assigned managed identity, which gets the copy\'s roles, and public network access for cloud jobs. The deployment adds a runtime environment, the runbook and two schedules to it, and changes nothing else on the account. Use an account for one audit only: the copy reads everything the identity can see.')
 param existingAutomationAccountResourceId string = ''
 
 @description('Name of the data collection rule. Keep it when you deploy again: the daily copy\'s schedule keeps the rule it was created with.')
@@ -304,6 +304,7 @@ module dailyCopy 'modules/automation-copy.bicep' = {
     }
     copyHourUtc: copyHourUtc
     deploymentTime: deploymentTime
+    auditResourceGroupId: resourceGroup().id
   }
   dependsOn: [
     costReader
