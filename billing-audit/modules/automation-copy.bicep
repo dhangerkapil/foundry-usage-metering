@@ -30,9 +30,6 @@ param deploymentTime string
 @description('Resource ID of the audit\'s resource group. The runbook\'s description records it, so the Deploy to Azure form can tell which audit an account already runs: one account runs one audit.')
 param auditResourceGroupId string
 
-@description('Added to the name of the daily job schedule when not empty. Azure Automation doesn\'t reuse the ID of a deleted job schedule, so in an existing account, where an audit can be removed and added again, azuredeploy.bicep passes the data collection rule\'s immutable ID: an audit added again, with a new rule, gets a new job schedule. A new account keeps the name earlier versions gave it, so deploying again over them doesn\'t add a second daily copy.')
-param dailyJobScheduleSeed string = ''
-
 resource automation 'Microsoft.Automation/automationAccounts@2024-10-23' existing = {
   name: automationAccountName
 }
@@ -84,12 +81,15 @@ resource daily 'Microsoft.Automation/automationAccounts/schedules@2024-10-23' = 
   }
 }
 
-// Automation keeps a job schedule's parameters as first created, even when a deployment sends others, so the parameters
-// stay the same from one deployment to the next: what the copy reads follows the identity's roles. The name stays the
-// same too, so deploying again updates this job schedule rather than adding one; see dailyJobScheduleSeed.
+// Azure Automation keeps one job schedule per runbook and schedule. Asked for another one, with a new ID, it returns the
+// one it has, with the parameters it was created with, and reports success; and it never reuses the ID of a deleted job
+// schedule, even in an account created again with the same name. So each deployment asks with an ID of its own: the
+// first deployment, or the first one after the link was deleted, creates it, and later ones leave it as it is. Its
+// parameters stay as first created, so what the copy reads follows the identity's roles.
 resource dailyJob 'Microsoft.Automation/automationAccounts/jobSchedules@2024-10-23' = {
   parent: automation
-  name: empty(dailyJobScheduleSeed) ? guid(automation.id, daily.name, runbook.name) : guid(automation.id, daily.name, runbook.name, dailyJobScheduleSeed)
+  #disable-next-line use-stable-resource-identifiers
+  name: guid(automation.id, daily.name, runbook.name, deploymentTime)
   properties: {
     runbook: {
       name: runbook.name
