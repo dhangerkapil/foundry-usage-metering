@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "8535676438964635429"
+      "templateHash": "16575575764657424227"
     }
   },
   "parameters": {
@@ -13,7 +13,7 @@
       "type": "string",
       "defaultValue": "[resourceGroup().location]",
       "metadata": {
-        "description": "Region of the Automation account and the dashboards. The data collection rule and the workbook go in the audit workspace's region."
+        "description": "Region of a new Automation account and of the dashboards. The data collection rule and the workbook go in the audit workspace's region."
       }
     },
     "views": {
@@ -76,7 +76,14 @@
       "type": "string",
       "defaultValue": "[format('aa-foundry-billing-audit-{0}', uniqueString(resourceGroup().id))]",
       "metadata": {
-        "description": "Name of the Automation account that runs the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group."
+        "description": "Name of a new Automation account to run the daily copy. Automation account names are unique in a subscription, so the default adds a suffix from the resource group. Ignored when existingAutomationAccountResourceId is set."
+      }
+    },
+    "existingAutomationAccountResourceId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Resource ID of an existing Automation account to run the daily copy instead, in any resource group or subscription of this tenant. It needs a system-assigned managed identity, which gets the copy's roles, and public network access for cloud jobs. The deployment adds a runtime environment, the runbook and two schedules to it, and changes nothing else on the account. Use an account for one audit only: the copy reads everything the identity can see."
       }
     },
     "dataCollectionRuleName": {
@@ -20372,6 +20379,11 @@
     "logsWorkspaces": "[if(empty(parameters('logsWorkspaceResourceIds')), createArray(variables('workspaceId')), parameters('logsWorkspaceResourceIds'))]",
     "automationTags": "[union(parameters('tags'), coalesce(tryGet(parameters('tagsByResource'), 'Microsoft.Automation/automationAccounts'), createObject()))]",
     "dashboardTags": "[union(parameters('tags'), coalesce(tryGet(parameters('tagsByResource'), 'Microsoft.Dashboard/dashboards'), createObject()))]",
+    "useExistingAutomation": "[not(empty(parameters('existingAutomationAccountResourceId')))]",
+    "existingAutomationSegments": "[split(parameters('existingAutomationAccountResourceId'), '/')]",
+    "automationSubscriptionId": "[if(variables('useExistingAutomation'), variables('existingAutomationSegments')[2], subscription().subscriptionId)]",
+    "automationResourceGroupName": "[if(variables('useExistingAutomation'), variables('existingAutomationSegments')[4], resourceGroup().name)]",
+    "automationName": "[if(variables('useExistingAutomation'), last(variables('existingAutomationSegments')), parameters('automationAccountName'))]",
     "templateUri": "[coalesce(tryGet(tryGet(deployment().properties, 'templateLink'), 'uri'), '')]",
     "scriptSource": "[if(not(empty(parameters('runbookUri'))), parameters('runbookUri'), if(not(empty(variables('templateUri'))), uri(variables('templateUri'), 'Copy-FoundryBilledUsage.ps1'), 'https://raw.githubusercontent.com/dhangerkapil/foundry-usage-metering/main/billing-audit/Copy-FoundryBilledUsage.ps1'))]",
     "scriptUri": "[format('{0}{1}deployment={2}', variables('scriptSource'), if(contains(variables('scriptSource'), '?'), '&', '?'), uniqueString(parameters('deploymentTime')))]",
@@ -20391,11 +20403,11 @@
     "logsOptions": "[join(map(variables('logsWorkspaces'), lambda('w', format('{0} : workspace(''{1}'').AzureDiagnostics', last(split(lambdaVariables('w'), '/')), lambdaVariables('w')))), ',')]",
     "claudeTemplate": "[variables('$fxv#1')]",
     "auditTemplate": "[variables('$fxv#2')]",
-    "firstCopyName": "[format('foundry-billing-audit-first-copy-{0}', uniqueString(parameters('deploymentTime')))]",
-    "firstCopyUtc": "[dateTimeAdd(parameters('deploymentTime'), 'PT1H')]"
+    "automationId": "[resourceId(variables('automationSubscriptionId'), variables('automationResourceGroupName'), 'Microsoft.Automation/automationAccounts', variables('automationName'))]"
   },
   "resources": [
     {
+      "condition": "[not(variables('useExistingAutomation'))]",
       "type": "Microsoft.Automation/automationAccounts",
       "apiVersion": "2024-10-23",
       "name": "[parameters('automationAccountName')]",
@@ -20411,125 +20423,6 @@
         "publicNetworkAccess": true,
         "disableLocalAuth": true
       }
-    },
-    {
-      "type": "Microsoft.Automation/automationAccounts/runtimeEnvironments",
-      "apiVersion": "2024-10-23",
-      "name": "[format('{0}/{1}', parameters('automationAccountName'), 'PowerShell-76')]",
-      "location": "[parameters('location')]",
-      "tags": "[variables('automationTags')]",
-      "properties": {
-        "runtime": {
-          "language": "PowerShell",
-          "version": "7.6"
-        },
-        "defaultPackages": {}
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]"
-      ]
-    },
-    {
-      "type": "Microsoft.Automation/automationAccounts/runbooks",
-      "apiVersion": "2024-10-23",
-      "name": "[format('{0}/{1}', parameters('automationAccountName'), 'Copy-FoundryBilledUsage')]",
-      "location": "[parameters('location')]",
-      "tags": "[variables('automationTags')]",
-      "properties": {
-        "description": "Copies billed usage, Claude's billed CCU, token metrics, deployments and Anthropic's list rates into the audit workspace.",
-        "runbookType": "PowerShell",
-        "runtimeEnvironment": "PowerShell-76",
-        "publishContentLink": {
-          "uri": "[variables('scriptUri')]"
-        },
-        "logProgress": false,
-        "logVerbose": false
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]",
-        "[resourceId('Microsoft.Automation/automationAccounts/runtimeEnvironments', parameters('automationAccountName'), 'PowerShell-76')]"
-      ]
-    },
-    {
-      "type": "Microsoft.Automation/automationAccounts/schedules",
-      "apiVersion": "2024-10-23",
-      "name": "[format('{0}/{1}', parameters('automationAccountName'), 'foundry-billing-audit-daily')]",
-      "properties": {
-        "description": "Runs Copy-FoundryBilledUsage every day.",
-        "frequency": "Day",
-        "interval": 1,
-        "startTime": "[dateTimeAdd(format('{0}T00:00:00Z', substring(parameters('deploymentTime'), 0, 10)), format('P1DT{0}H', parameters('copyHourUtc')))]",
-        "timeZone": "UTC"
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]"
-      ]
-    },
-    {
-      "type": "Microsoft.Automation/automationAccounts/jobSchedules",
-      "apiVersion": "2024-10-23",
-      "name": "[format('{0}/{1}', parameters('automationAccountName'), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), 'foundry-billing-audit-daily', 'Copy-FoundryBilledUsage'))]",
-      "properties": {
-        "runbook": {
-          "name": "Copy-FoundryBilledUsage"
-        },
-        "schedule": {
-          "name": "foundry-billing-audit-daily"
-        },
-        "parameters": {
-          "SubscriptionId": "*",
-          "DataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.dataCollectionRuleImmutableId.value]",
-          "LogsIngestionEndpoint": "[reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.logsIngestionEndpoint.value]"
-        }
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id)))]",
-        "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]",
-        "costReader",
-        "[resourceId('Microsoft.Automation/automationAccounts/schedules', parameters('automationAccountName'), 'foundry-billing-audit-daily')]",
-        "monitoringReader",
-        "[resourceId('Microsoft.Automation/automationAccounts/runbooks', parameters('automationAccountName'), 'Copy-FoundryBilledUsage')]"
-      ]
-    },
-    {
-      "type": "Microsoft.Automation/automationAccounts/schedules",
-      "apiVersion": "2024-10-23",
-      "name": "[format('{0}/{1}', parameters('automationAccountName'), variables('firstCopyName'))]",
-      "properties": {
-        "description": "Runs Copy-FoundryBilledUsage once, an hour after a deployment.",
-        "frequency": "OneTime",
-        "startTime": "[variables('firstCopyUtc')]",
-        "timeZone": "UTC"
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]"
-      ]
-    },
-    {
-      "type": "Microsoft.Automation/automationAccounts/jobSchedules",
-      "apiVersion": "2024-10-23",
-      "name": "[format('{0}/{1}', parameters('automationAccountName'), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), variables('firstCopyName'), 'Copy-FoundryBilledUsage'))]",
-      "properties": {
-        "runbook": {
-          "name": "Copy-FoundryBilledUsage"
-        },
-        "schedule": {
-          "name": "[variables('firstCopyName')]"
-        },
-        "parameters": {
-          "SubscriptionId": "*",
-          "DataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.dataCollectionRuleImmutableId.value]",
-          "LogsIngestionEndpoint": "[reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.logsIngestionEndpoint.value]"
-        }
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id)))]",
-        "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]",
-        "costReader",
-        "[resourceId('Microsoft.Automation/automationAccounts/schedules', parameters('automationAccountName'), variables('firstCopyName'))]",
-        "monitoringReader",
-        "[resourceId('Microsoft.Automation/automationAccounts/runbooks', parameters('automationAccountName'), 'Copy-FoundryBilledUsage')]"
-      ]
     },
     {
       "type": "Microsoft.Resources/deployments",
@@ -20555,7 +20448,7 @@
             "value": "[parameters('dataCollectionRuleName')]"
           },
           "uploaders": {
-            "value": "[concat(createArray(createObject('objectId', reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId, 'principalType', 'ServicePrincipal')), map(parameters('otherUploaderObjectIds'), lambda('id', createObject('objectId', lambdaVariables('id'), 'principalType', 'ServicePrincipal'))))]"
+            "value": "[concat(createArray(createObject('objectId', if(variables('useExistingAutomation'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('automationSubscriptionId'), variables('automationResourceGroupName')), 'Microsoft.Automation/automationAccounts', variables('automationName')), '2024-10-23', 'full').identity.principalId, reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId), 'principalType', 'ServicePrincipal')), map(parameters('otherUploaderObjectIds'), lambda('id', createObject('objectId', lambdaVariables('id'), 'principalType', 'ServicePrincipal'))))]"
           },
           "workbookDisplayName": {
             "value": "[parameters('workbookDisplayName')]"
@@ -21497,9 +21390,7 @@
         },
         "mode": "Incremental",
         "parameters": {
-          "principalId": {
-            "value": "[reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId]"
-          },
+          "principalId": "[if(variables('useExistingAutomation'), createObject('value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('automationSubscriptionId'), variables('automationResourceGroupName')), 'Microsoft.Automation/automationAccounts', variables('automationName')), '2024-10-23', 'full').identity.principalId), createObject('value', reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId))]",
           "roleDefinitionId": {
             "value": "[variables('costManagementReaderRoleId')]"
           }
@@ -21565,9 +21456,7 @@
           "accountName": {
             "value": "[last(split(parameters('foundryResourceIds')[copyIndex()], '/'))]"
           },
-          "principalId": {
-            "value": "[reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId]"
-          },
+          "principalId": "[if(variables('useExistingAutomation'), createObject('value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('automationSubscriptionId'), variables('automationResourceGroupName')), 'Microsoft.Automation/automationAccounts', variables('automationName')), '2024-10-23', 'full').identity.principalId), createObject('value', reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId))]",
           "roleDefinitionId": {
             "value": "[variables('monitoringReaderRoleId')]"
           }
@@ -21616,6 +21505,224 @@
       },
       "dependsOn": [
         "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('foundry-billing-audit-copy-{0}', uniqueString(resourceGroup().id))]",
+      "subscriptionId": "[variables('automationSubscriptionId')]",
+      "resourceGroup": "[variables('automationResourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "automationAccountName": {
+            "value": "[variables('automationName')]"
+          },
+          "location": "[if(variables('useExistingAutomation'), createObject('value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('automationSubscriptionId'), variables('automationResourceGroupName')), 'Microsoft.Automation/automationAccounts', variables('automationName')), '2024-10-23', 'full').location), createObject('value', parameters('location')))]",
+          "tags": {
+            "value": "[variables('automationTags')]"
+          },
+          "scriptUri": {
+            "value": "[variables('scriptUri')]"
+          },
+          "jobParameters": {
+            "value": {
+              "SubscriptionId": "*",
+              "DataCollectionRuleImmutableId": "[reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.dataCollectionRuleImmutableId.value]",
+              "LogsIngestionEndpoint": "[reference(resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.logsIngestionEndpoint.value]"
+            }
+          },
+          "copyHourUtc": {
+            "value": "[parameters('copyHourUtc')]"
+          },
+          "deploymentTime": {
+            "value": "[parameters('deploymentTime')]"
+          },
+          "auditResourceGroupId": {
+            "value": "[resourceGroup().id]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "14415188696989688500"
+            }
+          },
+          "parameters": {
+            "automationAccountName": {
+              "type": "string",
+              "metadata": {
+                "description": "Name of the Automation account, in this resource group."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Region of the Automation account."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "defaultValue": {},
+              "metadata": {
+                "description": "Tags for the runtime environment and the runbook."
+              }
+            },
+            "scriptUri": {
+              "type": "string",
+              "metadata": {
+                "description": "Where the Automation account downloads Copy-FoundryBilledUsage.ps1."
+              }
+            },
+            "jobParameters": {
+              "type": "object",
+              "metadata": {
+                "description": "Parameters of every scheduled copy: SubscriptionId, DataCollectionRuleImmutableId and LogsIngestionEndpoint."
+              }
+            },
+            "copyHourUtc": {
+              "type": "int",
+              "minValue": 0,
+              "maxValue": 23,
+              "metadata": {
+                "description": "UTC hour of the daily copy."
+              }
+            },
+            "deploymentTime": {
+              "type": "string",
+              "metadata": {
+                "description": "When the deployment started. The daily schedule starts the next day; the one-time copy runs an hour later."
+              }
+            },
+            "auditResourceGroupId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the audit's resource group. The runbook's description records it, so the Deploy to Azure form can tell which audit an account already runs: one account runs one audit."
+              }
+            }
+          },
+          "variables": {
+            "firstCopyUtc": "[dateTimeAdd(parameters('deploymentTime'), 'PT1H')]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Automation/automationAccounts/runtimeEnvironments",
+              "apiVersion": "2024-10-23",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), 'PowerShell-76-billing-audit')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "runtime": {
+                  "language": "PowerShell",
+                  "version": "7.6"
+                },
+                "defaultPackages": {}
+              }
+            },
+            {
+              "type": "Microsoft.Automation/automationAccounts/runbooks",
+              "apiVersion": "2024-10-23",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), 'Copy-FoundryBilledUsage')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "description": "[format('Copies billed usage, Claude''s billed CCU, token metrics, deployments and Anthropic''s list rates into the audit workspace. Audit resource group: {0}', toLower(parameters('auditResourceGroupId')))]",
+                "runbookType": "PowerShell",
+                "runtimeEnvironment": "PowerShell-76-billing-audit",
+                "publishContentLink": {
+                  "uri": "[parameters('scriptUri')]"
+                },
+                "logProgress": false,
+                "logVerbose": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Automation/automationAccounts/runtimeEnvironments', parameters('automationAccountName'), 'PowerShell-76-billing-audit')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Automation/automationAccounts/schedules",
+              "apiVersion": "2024-10-23",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), 'foundry-billing-audit-daily')]",
+              "properties": {
+                "description": "Runs Copy-FoundryBilledUsage every day.",
+                "frequency": "Day",
+                "interval": 1,
+                "startTime": "[dateTimeAdd(format('{0}T00:00:00Z', substring(parameters('deploymentTime'), 0, 10)), format('P1DT{0}H', parameters('copyHourUtc')))]",
+                "timeZone": "UTC"
+              }
+            },
+            {
+              "type": "Microsoft.Automation/automationAccounts/jobSchedules",
+              "apiVersion": "2024-10-23",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), 'foundry-billing-audit-daily', 'Copy-FoundryBilledUsage', parameters('deploymentTime')))]",
+              "properties": {
+                "runbook": {
+                  "name": "Copy-FoundryBilledUsage"
+                },
+                "schedule": {
+                  "name": "foundry-billing-audit-daily"
+                },
+                "parameters": "[parameters('jobParameters')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Automation/automationAccounts/schedules', parameters('automationAccountName'), 'foundry-billing-audit-daily')]",
+                "[resourceId('Microsoft.Automation/automationAccounts/runbooks', parameters('automationAccountName'), 'Copy-FoundryBilledUsage')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Automation/automationAccounts/schedules",
+              "apiVersion": "2024-10-23",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), format('foundry-billing-audit-first-copy-{0}', uniqueString(parameters('deploymentTime'))))]",
+              "properties": {
+                "description": "Runs Copy-FoundryBilledUsage once, an hour after a deployment.",
+                "frequency": "OneTime",
+                "startTime": "[variables('firstCopyUtc')]",
+                "timeZone": "UTC"
+              }
+            },
+            {
+              "type": "Microsoft.Automation/automationAccounts/jobSchedules",
+              "apiVersion": "2024-10-23",
+              "name": "[format('{0}/{1}', parameters('automationAccountName'), guid(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), format('foundry-billing-audit-first-copy-{0}', uniqueString(parameters('deploymentTime'))), 'Copy-FoundryBilledUsage'))]",
+              "properties": {
+                "runbook": {
+                  "name": "Copy-FoundryBilledUsage"
+                },
+                "schedule": {
+                  "name": "[format('foundry-billing-audit-first-copy-{0}', uniqueString(parameters('deploymentTime')))]"
+                },
+                "parameters": "[parameters('jobParameters')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Automation/automationAccounts/schedules', parameters('automationAccountName'), format('foundry-billing-audit-first-copy-{0}', uniqueString(parameters('deploymentTime'))))]",
+                "[resourceId('Microsoft.Automation/automationAccounts/runbooks', parameters('automationAccountName'), 'Copy-FoundryBilledUsage')]"
+              ]
+            }
+          ],
+          "outputs": {
+            "runtimeEnvironmentName": {
+              "type": "string",
+              "value": "PowerShell-76-billing-audit"
+            },
+            "firstCopyUtc": {
+              "type": "string",
+              "value": "[variables('firstCopyUtc')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Resources/deployments', format('foundry-billing-audit-{0}', uniqueString(resourceGroup().id)))]",
+        "costReader",
+        "monitoringReader"
       ]
     },
     {
@@ -21850,15 +21957,15 @@
     },
     "automationAccountResourceId": {
       "type": "string",
-      "value": "[resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName'))]"
+      "value": "[variables('automationId')]"
     },
     "copyIdentityPrincipalId": {
       "type": "string",
-      "value": "[reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId]"
+      "value": "[if(variables('useExistingAutomation'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('automationSubscriptionId'), variables('automationResourceGroupName')), 'Microsoft.Automation/automationAccounts', variables('automationName')), '2024-10-23', 'full').identity.principalId, reference(resourceId('Microsoft.Automation/automationAccounts', parameters('automationAccountName')), '2024-10-23', 'full').identity.principalId)]"
     },
     "firstCopyUtc": {
       "type": "string",
-      "value": "[variables('firstCopyUtc')]"
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('automationSubscriptionId'), variables('automationResourceGroupName')), 'Microsoft.Resources/deployments', format('foundry-billing-audit-copy-{0}', uniqueString(resourceGroup().id))), '2025-04-01').outputs.firstCopyUtc.value]"
     },
     "dataCollectionRuleImmutableId": {
       "type": "string",
