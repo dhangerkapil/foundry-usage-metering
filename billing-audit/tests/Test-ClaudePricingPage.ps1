@@ -92,6 +92,23 @@ Test-Case 'Fails: a needed column is missing' { Assert-Throws ($sample -replace 
 Test-Case 'Fails: a model listed twice' { Assert-Throws ($sample -replace '\| Claude Haiku 4\.5 \|', '| Claude Sonnet 4.5 |') 'listed twice' }
 Test-Case 'Fails: the data residency rule is missing' { Assert-Throws ($sample -replace 'incurs a 1\.1x multiplier', 'costs more') 'data residency rule was found 0 times' }
 Test-Case 'Fails: fast mode for a model without a base row' { Assert-Throws ($sample -replace '\| Claude Opus 9\.5 \| \$10 USD', '| Claude Opus 8.5 | $$10 USD') 'no row in the model pricing table' }
+Test-Case 'Fast mode: more columns are reported, and the input and output rates stay the same' {
+    $md = $sample -replace '\| Model \| Input \| Output \|', '| Model | Input | Output | Batch input | Batch output |' -replace '(?m)^(\| ----- \| ----- \| ----- \|)$', '$1 ----- | ----- |' -replace '(\| Claude Opus 9\.5 \| \$10 USD / MTok \| \$50 USD / MTok \|)', '$1 $$5 USD / MTok | $$25 USD / MTok |'
+    $r = ConvertFrom-ClaudePricingPage $md
+    Assert ((Get-Key $r.Rows) -ceq (Get-Key $base.Rows)) 'Rates differ'
+    Assert (@($r.Warnings -match 'fast mode table has a column').Count -eq 2) "Warnings: $($r.Warnings -join ' / ')"
+}
+Test-Case 'Fails: fast mode has two input columns' {
+    $md = $sample -replace '\| Model \| Input \| Output \|', '| Model | Input (up to 200K tokens) | Input (over 200K tokens) | Output |' -replace '(?m)^(\| ----- \| ----- \| ----- \|)$', '$1 ----- |' -replace '(\| Claude Opus 9\.5 \| \$10 USD / MTok \|)', '$1 $$20 USD / MTok |'
+    Assert-Throws $md 'several columns for Input'
+}
+Test-Case 'Fast mode: a prompt-length tier is read as a tier' {
+    $md = $sample -replace '(\| Claude Opus 9\.5 \| \$10 USD / MTok \| \$50 USD / MTok \|)', "`$1`n| Claude Opus 9.5 (for prompts over 200,000 tokens) | `$`$20 USD / MTok | `$`$75 USD / MTok |"
+    $r = ConvertFrom-ClaudePricingPage $md
+    $fast = @($r.Rows | Where-Object Model -eq 'claude-opus-9-5-fast')
+    Assert ($fast.Count -eq 2) "Fast rows: $($fast.Count)"
+    Assert (($fast | Where-Object { -not $_.Tier }).InputPerM -eq 10 -and ($fast | Where-Object Tier -eq 'prompts over 200,000 tokens').InputPerM -eq 20) 'Tier rates'
+}
 Test-Case 'Fails: too few models to be the pricing page' {
     $few = ($sample -split "`r?`n" | Where-Object { $_ -notmatch '^\| Claude (Sonnet|Haiku)' }) -join "`n"
     Assert-Throws $few 'models were read'

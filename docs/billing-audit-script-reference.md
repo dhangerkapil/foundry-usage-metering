@@ -289,8 +289,14 @@ finds the identity by itself. It needs no Azure PowerShell modules.
 
 **How it behaves:**
 
-- **Retries:** if Cost Management returns HTTP 429 or a 5xx error, it waits as long as the
-  response asks and tries again, up to 8 attempts in all.
+- **Retries:** on HTTP 429 or a 5xx error, it waits as long as the response asks and tries again,
+  up to 8 attempts in all. A network error, such as a connection reset, is tried again too. While
+  sending rows, it sends all of that table's rows again, under new run IDs and a later
+  `TimeGenerated`: the broken batch may have arrived, and the audit uses the newest copy of each
+  day, so nothing is counted twice. After three broken passes the job fails: run it again. Until a
+  copy completes, the request-level tabs can show only part of a day that a broken pass reached;
+  the Claude (CCU) tab uses only copies whose `(copy coverage)` rows arrived. *Observed
+  (2026-12-05): a scheduled copy failed on a connection reset, before the script sent rows again.*
 - **Batches:** it sends rows in batches of 500.
 - **Run IDs:** each subscription in a run gets its own `RunId`.
 - **With `*`:** subscriptions where the identity can't read cost (HTTP 401 or 403) are skipped and

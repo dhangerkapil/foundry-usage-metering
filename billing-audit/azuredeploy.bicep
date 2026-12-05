@@ -240,7 +240,9 @@ module audit 'main.bicep' = {
 
 module costReader 'modules/subscription-role.bicep' = [
   for sub in costSubscriptions: {
-    name: 'foundry-billing-audit-cost-reader-${uniqueString(sub, resourceGroup().id)}'
+    // A subscription-level deployment keeps its region, and a name can't be reused in another one, so the name follows
+    // the resource group's region: deleting the group and creating it again elsewhere then still deploys.
+    name: 'foundry-billing-audit-cost-reader-${uniqueString(sub, resourceGroup().id, resourceGroup().location)}'
     scope: subscription(sub)
     params: {
       principalId: automation.identity.principalId

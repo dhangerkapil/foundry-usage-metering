@@ -188,7 +188,10 @@ function Get-AccessToken {
 
     if ($InAutomation) {
         $headers = @{ 'X-IDENTITY-HEADER' = $env:IDENTITY_HEADER; Metadata = 'True' }
-        $t = Invoke-RestMethod -Method Get -Uri "$($env:IDENTITY_ENDPOINT)?resource=$([uri]::EscapeDataString($Resource))" -Headers $headers
+        for ($attempt = 1; ; $attempt++) {
+            try { $t = Invoke-RestMethod -Method Get -Uri "$($env:IDENTITY_ENDPOINT)?resource=$([uri]::EscapeDataString($Resource))" -Headers $headers; break }
+            catch { if (-not (Test-TransientError $_) -or $attempt -ge 3) { throw }; Start-Sleep -Seconds (10 * $attempt) }
+        }
         $token = $t.access_token
         # expires_on is Unix seconds on current endpoints; older ones return a date string.
         $expires = [DateTime]::UtcNow.AddMinutes(30)
@@ -226,6 +229,19 @@ function Get-RetryDelaySeconds($Response) {
     if ($max -gt 0) { [int]$max + 2 } else { 60 }
 }
 
+function Test-TransientError($ErrorRecord) {
+    # Network failures, which Invoke-WebRequest throws even with -SkipHttpErrorCheck: a connection reset or refused, a
+    # name that didn't resolve, a timeout. An HTTP error status isn't one of them.
+    $e = $ErrorRecord.Exception
+    while ($e) {
+        if ($e -is [Microsoft.PowerShell.Commands.HttpResponseException]) { return $false }
+        if ($e -is [System.Net.Http.HttpRequestException] -or $e -is [System.IO.IOException] -or $e -is [System.Net.Sockets.SocketException] -or
+            $e -is [System.Threading.Tasks.TaskCanceledException] -or $e -is [System.TimeoutException]) { return $true }
+        $e = $e.InnerException
+    }
+    $false
+}
+
 function Invoke-CostQuery {
     # One Cost Management query, following nextLink pages and retrying when throttled.
     param([string] $Subscription, [hashtable] $Body)
@@ -238,7 +254,13 @@ function Invoke-CostQuery {
         while ($true) {
             $attempt++
             $headers = @{ Authorization = "Bearer $(Get-AccessToken -Resource 'https://management.azure.com/' -Subscription $Subscription)" }
-            $r = Invoke-WebRequest -Method Post -Uri $uri -Headers $headers -ContentType 'application/json' -Body $json -SkipHttpErrorCheck
+            try { $r = Invoke-WebRequest -Method Post -Uri $uri -Headers $headers -ContentType 'application/json' -Body $json -SkipHttpErrorCheck }
+            catch {
+                if (-not (Test-TransientError $_) -or $attempt -ge $MaxRetries) { throw }
+                Write-Warning "Cost Management query failed: $($_.Exception.Message) Retrying in $(15 * $attempt) s (attempt $attempt of $MaxRetries)."
+                Start-Sleep -Seconds (15 * $attempt)
+                continue
+            }
             if ($r.StatusCode -eq 200) { break }
             if (($r.StatusCode -eq 429 -or $r.StatusCode -ge 500) -and $attempt -lt $MaxRetries) {
                 $wait = Get-RetryDelaySeconds $r
@@ -260,15 +282,18 @@ function Get-EnabledSubscriptions {
     # Every enabled subscription the identity can see, in the identity's tenant (or -TenantId).
     $uri = 'https://management.azure.com/subscriptions?api-version=2022-12-01'
     while ($uri) {
-        $page = Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $(Get-AccessToken -Resource 'https://management.azure.com/')" }
+        for ($attempt = 1; ; $attempt++) {
+            try { $page = Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $(Get-AccessToken -Resource 'https://management.azure.com/')" }; break }
+            catch { if (-not (Test-TransientError $_) -or $attempt -ge 3) { throw }; Start-Sleep -Seconds (15 * $attempt) }
+        }
         $page.value | Where-Object { $_.state -eq 'Enabled' } | ForEach-Object { $_.subscriptionId }
         $uri = $page.nextLink
     }
 }
 
-function Send-Rows {
+function Send-RowBatches {
     # Logs Ingestion API, in batches well under the 1 MB request limit.
-    param([object[]] $Rows, [string] $Stream = $StreamName)
+    param([object[]] $Rows, [string] $Stream)
     $endpoint = $LogsIngestionEndpoint.TrimEnd('/')
     $uri = "$endpoint/dataCollectionRules/$DataCollectionRuleImmutableId/streams/$($Stream)?api-version=2023-01-01"
     for ($i = 0; $i -lt $Rows.Count; $i += $BatchSize) {
@@ -296,6 +321,31 @@ function Send-Rows {
     }
 }
 
+function Send-Rows {
+    # Sends the rows of one stream. A network error can break a batch after the API accepted it, so a batch is never sent
+    # twice under the same run: every row of the stream is sent again, under new run IDs and a later TimeGenerated. The
+    # audit uses the newest copy of each day, and the new pass covers every day the broken one did, so once it's through,
+    # nothing the broken pass wrote is used.
+    param([object[]] $Rows, [string] $Stream = $StreamName)
+    for ($pass = 1; ; $pass++) {
+        try { Send-RowBatches -Rows $Rows -Stream $Stream; return }
+        catch {
+            if (-not (Test-TransientError $_) -or $pass -ge 3) { throw }
+            Write-Warning "Sending to $Stream failed: $($_.Exception.Message) Sending its $($Rows.Count) rows again under new run IDs in $(30 * $pass) s."
+            Start-Sleep -Seconds (30 * $pass)
+            $runIds = @{}
+            $resentAt = [DateTime]::UtcNow.ToString('o')
+            $Rows = @(foreach ($row in $Rows) {
+                $copy = $row.PSObject.Copy()
+                if (-not $runIds.ContainsKey($copy.RunId)) { $runIds[$copy.RunId] = [guid]::NewGuid().ToString() }
+                $copy.RunId = $runIds[$copy.RunId]
+                $copy.TimeGenerated = $resentAt
+                $copy
+            })
+        }
+    }
+}
+
 function ConvertTo-UtcDateTime($Value) {
     # ConvertFrom-Json returns ISO dates as [datetime] before PowerShell 7.5's -DateKind; accept both.
     if ($Value -is [datetime]) { if ($Value.Kind -eq 'Unspecified') { return [DateTime]::SpecifyKind($Value, 'Utc') } return $Value.ToUniversalTime() }
@@ -311,7 +361,12 @@ function Invoke-ArmRequest {
         $request = @{ Method = $Method; Uri = $Uri; SkipHttpErrorCheck = $true
             Headers = @{ Authorization = "Bearer $(Get-AccessToken -Resource 'https://management.azure.com/' -Subscription $Subscription)" } }
         if ($Body) { $request.ContentType = 'application/json'; $request.Body = $Body }
-        $r = Invoke-WebRequest @request
+        try { $r = Invoke-WebRequest @request }
+        catch {
+            if (-not (Test-TransientError $_) -or $attempt -ge $MaxRetries) { throw }
+            Start-Sleep -Seconds ([Math]::Min(120, 15 * $attempt))
+            continue
+        }
         if ($r.StatusCode -eq 200) { return ($r.Content | ConvertFrom-Json -Depth 50) }
         if ($r.StatusCode -eq 404 -and $AllowNotFound) { return $null }
         if (($r.StatusCode -eq 429 -or $r.StatusCode -ge 500) -and $attempt -lt $MaxRetries) {
@@ -665,21 +720,29 @@ function ConvertFrom-ClaudePricingPage([string] $Markdown) {
         })
     }
 
-    # 2. Fast mode: its own input and output rates; the caching multipliers apply on top, as for the base model.
+    # 2. Fast mode: its own input and output rates; the caching multipliers apply on top, as for the base model. Columns
+    # are found as in the model pricing table: by the header the page uses today, else by a looser pattern, and each
+    # must match exactly one column.
     $f = & $table (& $section '### Fast mode pricing') 'fast mode pricing'
     $fc = @{}
-    for ($i = 1; $i -lt $f.Headers.Count; $i++) {
-        $h = $f.Headers[$i].ToLowerInvariant()
-        if ($h -match 'input') { $fc.Input = $i } elseif ($h -match 'output') { $fc.Output = $i } else { $warnings.Add("The fast mode table has a column the audit doesn't use: $($f.Headers[$i])") }
+    foreach ($k in 'Input', 'Output') {
+        $found = @(for ($i = 1; $i -lt $f.Headers.Count; $i++) { if ($f.Headers[$i].Trim().ToLowerInvariant() -eq $k.ToLowerInvariant()) { $i } })
+        if (-not $found) { $found = @(for ($i = 1; $i -lt $f.Headers.Count; $i++) { if ($f.Headers[$i].ToLowerInvariant() -match $k.ToLowerInvariant()) { $i } }) }
+        if ($found.Count -ne 1) { throw "The fast mode pricing table has $(if ($found) { 'several columns' } else { 'no column' }) for $($k): $($f.Headers -join ' | ')" }
+        $fc[$k] = $found[0]
     }
-    if (-not $fc.ContainsKey('Input') -or -not $fc.ContainsKey('Output')) { throw "The fast mode pricing table has no input or output column: $($f.Headers -join ' | ')" }
+    if ($fc.Input -eq $fc.Output) { throw "One column of the fast mode pricing table matches both rates: $($f.Headers -join ' | ')" }
+    for ($i = 1; $i -lt $f.Headers.Count; $i++) {
+        if ($i -notin $fc.Values) { $warnings.Add("The fast mode table has a column the audit doesn't use: $($f.Headers[$i])") }
+    }
     foreach ($r in $f.Rows) {
+        $tier = if ($r[0] -match '\(for prompts over ([0-9,]+) tokens\)') { "prompts over $($Matches[1]) tokens" } else { '' }
         $baseId = & $modelId $r[0]
         $base = @($rows | Where-Object { $_.Model -eq $baseId -and -not $_.Tier })[0]
         if (-not $base) { throw "Fast mode lists '$($r[0])', which has no row in the model pricing table." }
         $in = & $price $r[$fc.Input] "$baseId fast mode, input"
         $rows.Add([pscustomobject][ordered]@{
-            Model = "$baseId-fast"; DisplayName = "$($base.DisplayName) (fast mode)"; Tier = ''
+            Model = "$baseId-fast"; DisplayName = "$($base.DisplayName) (fast mode)"; Tier = $tier
             InputPerM = $in; CacheWrite5mPerM = [math]::Round($in * $base.CacheWrite5mPerM / $base.InputPerM, 6)
             CacheWrite1hPerM = [math]::Round($in * $base.CacheWrite1hPerM / $base.InputPerM, 6); CacheReadPerM = [math]::Round($in * $base.CacheReadPerM / $base.InputPerM, 6)
             OutputPerM = & $price $r[$fc.Output] "$baseId fast mode, output"; DataZoneMultiplier = $null
@@ -877,12 +940,17 @@ if ($MetricsDays -gt 0) {
     $tokenRows = @($metricRows | Where-Object { $_.Metric -ne $CoverageMeter })
     Write-Log ("Token metrics: {0} rows for {1:yyyy-MM-dd} to {2:yyyy-MM-dd} (UTC) from {3} Foundry resource(s), {4} with tokens; {5} deployments." -f
         $tokenRows.Count, $firstDay, $lastDay, ($accounts.Count - $metricsFailed.Count), @($tokenRows.FoundryResourceId | Sort-Object -Unique).Count, $deploymentRows.Count)
-    # Claude billed on a Foundry resource the identity can't read would have no tokens to compare: fail, don't warn.
+    # Claude billed on a Foundry resource the identity can't read would have no tokens to compare. With -SubscriptionId *,
+    # the identity's roles choose the resources, so that's a resource left out on purpose: warn. Otherwise fail.
     if (-not $ResourceFilter) {
         $visible = @($accounts | ForEach-Object { $_.id })
         $unread = @($claudeRows | Where-Object { $_.UsageType -and $_.ResourceId -match '/providers/microsoft\.cognitiveservices/accounts/' -and $_.ResourceId -notin $visible } |
             ForEach-Object { $_.ResourceId } | Sort-Object -Unique)
-        foreach ($id in $unread) { $metricsFailed.Add("$($id.Split('/')[-1]) (Claude CCU billed, but the identity can't read the resource)") }
+        if ($unread -and $AllSubscriptions) {
+            Write-Warning ("Claude CCU is billed on {0} Foundry resource(s) the identity can't read: {1}. Their token metrics aren't copied, so the Claude (CCU) tab can't compare them. To audit them, deploy again with them selected, or give the identity Monitoring Reader on them." -f
+                $unread.Count, (($unread | ForEach-Object { $_.Split('/')[-1] }) -join ', '))
+        }
+        else { foreach ($id in $unread) { $metricsFailed.Add("$($id.Split('/')[-1]) (Claude CCU billed, but the identity can't read the resource)") } }
     }
 }
 

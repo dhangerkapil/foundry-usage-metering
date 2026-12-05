@@ -61,9 +61,13 @@ gives it these roles, and nothing broader:
 | **Monitoring Reader** | Each selected Foundry resource | Reading its token metrics and deployments. Only on the resource, because on a subscription it would also let the identity query every workspace there |
 
 The copy reads every subscription its identity can see (`-SubscriptionId *`), so the roles decide
-what it copies. The subscription you deploy to gets Cost Management Reader too: the identity's role
-on the data collection rule makes it visible, and the copy would otherwise warn every day that it
-can't read its cost.
+what it copies: the bill of every Foundry resource in a subscription with Cost Management Reader,
+and the token metrics and deployments of each resource with Monitoring Reader. Claude billed on a
+Foundry resource you didn't select is copied too, but without its tokens it can't be compared, so
+the job warns about it and the Claude (CCU) tab leaves it out unless you select it. The
+subscription you deploy to gets Cost Management Reader too: the identity's role on the data
+collection rule makes it visible, and the copy would otherwise warn every day that it can't read
+its cost.
 
 **Your gateway's identity**, if it sends records: **Monitoring Metrics Publisher** on the data
 collection rule. Enter its object ID on the form ([details](#optional-send-your-gateways-records)).
@@ -219,8 +223,9 @@ still counts as copied.
 again into the same resource group, with the new selection. It brings the tables, the workbook, the
 dashboards and the copy script to the template's version, adds the roles for new resources, and
 runs one copy an hour later. A changed workbook or dashboard is overwritten, so save your own
-version as a copy first. Unselecting a resource doesn't remove its roles: to stop copying it,
-remove the copy identity's Monitoring Reader on it.
+version as a copy first. Unselecting a resource doesn't remove its roles: to stop copying its token
+metrics and deployments, remove the copy identity's Monitoring Reader on it. Its bill is copied while
+the identity has Cost Management Reader on its subscription.
 
 **The copy script** is [Copy-FoundryBilledUsage.ps1](../billing-audit/Copy-FoundryBilledUsage.ps1);
 to read what runs, open the runbook in the Automation account. It needs outbound HTTPS to Azure's
@@ -532,9 +537,11 @@ the links, so it can't be imported as it is.
 | Deployment fails with *AuthorizationFailed*, for example on `Microsoft.Authorization/roleAssignments/write` | You're missing a role from [To deploy](#to-deploy) on that scope. Get it, then deploy again with the same values: what was created is kept. |
 | Deployment fails with *Account already exists in another resourcegroup in a subscription* | Automation account names are unique in a subscription. Keep the default name, which adds a suffix from the resource group, or choose another. |
 | Deployment fails with *RoleAssignmentExists* | The identity already has that role on that scope, given another way. Remove the other assignment, then deploy again. |
-| The job fails with HTTP 403 from Cost Management | The copy identity's Cost Management Reader can take up to 30 minutes to apply: start the job again later. If it persists on an Enterprise Agreement subscription, ask your enterprise administrator whether account owners can view charges ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal)). |
+| The job's output warns *Skipped 1 subscription(s) where the identity can't read cost*, and **Data checks** says *No billed data copied for this subscription* | The copy identity can't read that subscription's cost yet: Cost Management Reader can take up to 30 minutes to apply, so wait for the next copy or start one. If it persists on an Enterprise Agreement subscription, ask your enterprise administrator whether account owners can view charges ([Learn](https://learn.microsoft.com/azure/cost-management-billing/costs/assign-access-acm-data#enable-access-to-costs-in-the-azure-portal)). |
+| The job's output warns *Claude CCU is billed on N Foundry resource(s) the identity can't read* | Expected when you didn't select those resources: their bill is copied, but not their tokens, so they aren't compared. To audit them, deploy again with them selected. |
 | The job fails with *Logs Ingestion API returned 403* | The copy identity's Monitoring Metrics Publisher on the rule can take up to 30 minutes to apply: start the job again later. |
 | The job warns *Cost Management returned HTTP 429* | Throttling. The script waits and retries, up to 8 attempts. No action needed. |
+| The job fails with *An existing connection was forcibly closed by the remote host*, or another network error | The network failed three times in a row. Nothing is counted twice, but until a copy completes, the request-level tabs can show only part of the days it reached. Start the job again. |
 | The job completed but the tables are empty | The first rows in a new table took about 20 minutes to appear in our tests. Wait, then query again. |
 | **Anthropic list rates** reads **Not read yet** | The copy hasn't run since the deployment: wait for the first copy, or [copy now](#check-that-it-works). |
 | **Anthropic list rates** reads **Failed** | The last read of Anthropic's pricing page failed; **Data checks** gives the reason. The audit keeps the rates read before. Check that the Automation account can reach `platform.claude.com`. If the page changed shape, the read fails on purpose rather than guess: report it. |

@@ -191,6 +191,10 @@ jobs:
         shell: pwsh
         run: ./billing-audit/tests/Test-ClaudePricingPage.ps1
 
+      - name: Copy script resends after a network error
+        shell: pwsh
+        run: ./billing-audit/tests/Test-SendRows.ps1
+
       - name: Deploy to Azure template is up to date
         shell: pwsh
         run: |
